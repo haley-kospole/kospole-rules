@@ -833,6 +833,50 @@ body.dark mark{color:#fff}
   display:inline-flex;align-items:center;justify-content:center;color:var(--ink-2);font-size:13px;line-height:1}
 .themebtn:hover{border-color:var(--ink-3)}
 
+/* ── AI에게 물어보기 ── */
+.askbtn{display:inline-flex;align-items:center;gap:5px;padding:4px 13px;border-radius:99px;
+  border:1px solid var(--navy);background:var(--navy);color:#fff;font-size:11.5px;font-weight:700;
+  letter-spacing:-.01em;white-space:nowrap}
+.askbtn:hover{background:#1d3660;border-color:#1d3660}
+.askbtn svg{flex-shrink:0;color:var(--gold)}
+body.dark .askbtn{color:#0f1620}
+body.dark .askbtn svg{color:#6b4a12}
+
+.ask-box{max-width:620px;height:auto;max-height:90vh}
+.ask-body{padding:18px 20px 20px;overflow:auto}
+.ask-l{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-bottom:8px}
+#askq{width:100%;box-sizing:border-box;font-family:inherit;font-size:14.5px;line-height:1.6;
+  color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:8px;
+  padding:11px 13px;resize:vertical}
+#askq:focus{outline:0;border-color:var(--navy)}
+.ask-meta{margin:11px 0 3px;font-size:12px;color:var(--ink-2);line-height:1.6}
+.ask-meta b{color:var(--navy)}
+.ask-meta .dim{color:var(--ink-3)}
+.ask-meta .warn-s{display:block;margin-top:3px;color:var(--warn)}
+.ask-scope{margin:11px 0 16px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.ask-scope label{display:flex;align-items:baseline;gap:8px;padding:10px 13px;font-size:12.5px;
+  color:var(--ink-2);cursor:pointer;border-bottom:1px solid var(--line-2)}
+.ask-scope label:last-child{border-bottom:0}
+.ask-scope label:hover{background:var(--accent-soft)}
+.ask-scope input{margin:0;flex-shrink:0;position:relative;top:1px}
+.ask-scope i{margin-left:auto;font-style:normal;font-size:11px;color:var(--ink-3);text-align:right}
+.ask-scope input:checked+ :is(i){color:var(--navy)}
+.ask-go{display:flex;gap:8px;flex-wrap:wrap}
+.aibtn{flex:1;min-width:132px;padding:10px 12px;border-radius:7px;border:1px solid var(--navy);
+  background:var(--accent-soft);color:var(--navy);font-size:13px;font-weight:700}
+.aibtn:hover:not([disabled]){background:var(--navy);color:#fff}
+.aibtn.plain{flex:1 1 100%;border-color:var(--line);background:var(--panel);color:var(--ink-2);font-weight:600}
+.aibtn.plain:hover:not([disabled]){border-color:var(--ink-3);background:var(--line-2);color:var(--ink)}
+.aibtn[disabled]{opacity:.4;cursor:default}
+.ask-note{margin:16px 0 0;padding-top:13px;border-top:1px solid var(--line-2);
+  font-size:11.5px;color:var(--ink-3);line-height:1.75}
+.ask-note b{color:var(--ink-2);font-weight:700}
+@media (max-width:780px){
+  .ask-box{max-height:100vh;height:100%}
+  .askbtn{width:100%;justify-content:center;margin-top:3px}
+  .aibtn{flex:1 1 100%}
+}
+
 /* ── 신구대조표 ── */
 .cmpbtn{margin-left:12px;padding:3px 11px;border:1px solid var(--navy);background:var(--panel);
   border-radius:99px;font-size:11.5px;font-weight:700;color:var(--navy);vertical-align:1px}
@@ -1729,6 +1773,362 @@ function drawDiff(){
   $('#dlg-body').scrollTop=0;
 }
 
+
+/* ══════════════════════════════════════════════════════════════════
+   AI 에게 물어보기
+   페이지가 질문 + 근거 조문을 한 덩어리로 묶어 클립보드에 넣는다.
+   사용자는 쓰던 AI 창에 붙여넣기만 한다. 서버도 API 키도 쓰지 않는다.
+   ══════════════════════════════════════════════════════════════════ */
+
+/* 사규관리규정 제5조·제26조 — 정관 > 규정 > 시행세칙 > 지침 */
+function regRank(name){
+  var n = String(name||'');
+  if(n.indexOf('정관') === 0) return 1;
+  if(/세칙$/.test(n)) return 3;
+  if(/규정$/.test(n)) return 2;
+  return 4;
+}
+var RANKNAME = {1:'정관', 2:'규정', 3:'시행세칙', 4:'지침'};
+
+/* 규정 지도 — 규정명과 장 제목. 본문에서 그때그때 뽑으므로 손볼 일이 없다 */
+var regMap = (function(){
+  var m = {}, order = [];
+  U.forEach(function(u){
+    if(!u.cur || u.kind!=='조문') return;
+    if(!m[u.reg]){ m[u.reg] = []; order.push(u.reg); }
+    var c = (u.chapter||'').trim();
+    if(c && m[u.reg].indexOf(c) < 0) m[u.reg].push(c);
+  });
+  order.sort(function(a,b){ return regRank(a) - regRank(b) || a.localeCompare(b,'ko'); });
+  return order.map(function(r){
+    return '[' + RANKNAME[regRank(r)] + '] ' + r + ' — ' +
+           (m[r].length ? m[r].join(' / ') : '(장 구분 없음)');
+  }).join('\n');
+})();
+
+/* 현행 조문·별표 제목 전체 */
+var titleList = U.filter(function(u){ return u.cur; })
+  .map(function(u){ return u.reg + ' ' + u.label; }).join('\n');
+
+/* 본문 전체를 한 덩어리로 — 낱말이 규정에 있는 말인지 가늠하는 데 쓴다 */
+var ALLTEXT = (function(){
+  var s = [];
+  U.forEach(function(u){ if(u.cur) s.push(u.label, u.text); });
+  return s.join('\n');
+})();
+
+/* '아버지가' → '아버지', '휴가를' → '휴가'.
+   조사·어미를 한 글자씩 깎아 가며 규정에 실제로 있는 말을 찾는다.
+   형태소 분석기 없이 할 수 있는 가장 단순한 방법이고, 한국어에서 꽤 잘 듣는다. */
+var STOP = {};
+('그리고 하지만 그러면 그런데 경우 때문 대해 대하여 관해 관하여 해당 사항 내용 방법 기준 '+
+ '무엇 어떻게 얼마 언제 어디 누가 어느 몇일 며칠 '+
+ '있나 있나요 있어 있어요 있는 있을 있다 없나 없어 없는 없다 '+
+ '하나 하나요 하면 한다 하는 해도 해야 했나 했는 '+
+ '되나 되나요 되면 된다 되는 돼요 '+
+ '받나 받나요 받으 받으면 받는 받을 '+
+ '주나 주나요 주는 줄까 '+
+ '쓰면 쓰나 쓰는 쓸까 '+
+ '인가 인가요 입니 입니까 인지 일까 일까요 '+
+ '같은 같이 따라 따른 대한 의한 '+
+ '알려 주세 주시 싶은 싶습 건가 건가요 한가 그것 이것 저것'
+).split(' ').forEach(function(w){ STOP[w]=1; });
+
+/* 긴 것부터 — 한 번만 뗀다 */
+var JOSA = ('에서는 으로는 에게서 에서도 으로도 까지는 부터는 에서 에게 으로 이나 라도 마다 보다 '+
+            '처럼 조차 까지 부터 에는 와는 과는 만큼 이란 이라 은 는 이 가 을 를 의 에 도 만 로 와 과 나 랑 께'
+           ).split(' ');
+
+function askTerms(q){
+  var raw = String(q||'').split(/[^0-9A-Za-z가-힣]+/);
+  var out = [];
+  for(var i=0;i<raw.length;i++){
+    var w = raw[i];
+    if(w.length < 2 || STOP[w]) continue;
+    var found = '';
+    for(var L = w.length; L >= 2; L--){
+      var s = w.slice(0, L);
+      if(STOP[s]) continue;
+      if(ALLTEXT.indexOf(s) >= 0){ found = s; break; }
+    }
+    /* 조사가 붙은 채로 걸린 경우 한 번 더 떼어 본다. 육아휴직은 → 육아휴직 */
+    if(found){
+      for(var k=0;k<JOSA.length;k++){
+        var jo = JOSA[k];
+        if(found.length - jo.length >= 2 && found.slice(-jo.length) === jo){
+          var base = found.slice(0, found.length - jo.length);
+          if(!STOP[base] && ALLTEXT.indexOf(base) >= 0){ found = base; }
+          break;
+        }
+      }
+    }
+    if(found && out.indexOf(found) < 0) out.push(found);
+  }
+  return out;
+}
+
+/* 낱말이 몇 개 조문에 나오는지 — 흔한 말은 점수를 거의 안 준다 */
+var DF = {};
+function dfOf(term){
+  if(DF[term] !== undefined) return DF[term];
+  var n = 0;
+  for(var i=0;i<U.length;i++){
+    var u = U[i];
+    if(!u.cur) continue;
+    if((u.reg + '\n' + u.label + '\n' + u.text).indexOf(term) >= 0) n++;
+  }
+  return (DF[term] = n);
+}
+
+/* 질문에 걸리는 조문을 관련도 순으로.
+   '있어' '되나' 같은 말은 어디에나 나오므로 사실상 무시한다 */
+function askHits(q, limit){
+  var terms = askTerms(q);
+  if(!terms.length) return [];
+  var N = 0;
+  for(var i=0;i<U.length;i++) if(U[i].cur) N++;
+
+  var good = [];
+  terms.forEach(function(t){
+    var df = dfOf(t);
+    if(df === 0 || df > N * 0.25) return;        /* 너무 흔하면 버린다 */
+    if(t.length <= 3 && df <= 3) return;         /* 짧은데 드물면 우연히 걸린 토막이다 */
+    good.push({t: t, w: Math.log(N / df)});
+  });
+  if(!good.length) return [];
+  good.sort(function(a,b){ return b.w - a.w; });
+
+  var out = [];
+  U.forEach(function(u){
+    if(!u.cur) return;
+    var blob = u.reg + '\n' + u.label + '\n' + u.text;
+    var sc = 0, hit = 0;
+    for(var i=0;i<good.length;i++){
+      if(blob.indexOf(good[i].t) >= 0){ sc += good[i].w; hit++; }
+    }
+    if(!hit) return;
+    sc *= (1 + 0.5 * (hit - 1));                 /* 여러 낱말이 겹치면 가산 */
+    if(blob.indexOf(good[0].t) >= 0) sc *= 1.3;  /* 가장 귀한 낱말이 있으면 가산 */
+    if(u.kind === '조문') sc *= 1.15;            /* 서식보다 조문을 앞세운다 */
+    out.push({u: u, sc: sc});
+  });
+  out.sort(function(a,b){ return b.sc - a.sc; });
+
+  /* 점수순으로 담되 한 사규에서 다섯 조문까지만.
+     한 사안이 여러 사규에 나뉘어 있으니 한 곳이 자리를 다 먹으면 안 되고,
+     반대로 핵심 사규를 한 조문으로 깎아도 안 된다. 나머지 사규는 위의 '규정 지도'가 알려 준다. */
+  var cap = limit || 14, perReg = 5, pick = [], cnt = {};
+  for(var i=0;i<out.length && pick.length<cap;i++){
+    var u = out[i].u;
+    if((cnt[u.reg] || 0) >= perReg) continue;
+    cnt[u.reg] = (cnt[u.reg] || 0) + 1;
+    pick.push(out[i]);
+  }
+  return pick.map(function(x){ return x.u; });
+}
+
+/* 실제로 점수에 쓰인 낱말만 보여 준다 */
+function askUsedTerms(q){
+  var N = 0;
+  for(var i=0;i<U.length;i++) if(U[i].cur) N++;
+  return askTerms(q).filter(function(t){
+    var df = dfOf(t);
+    return df > 0 && df <= N * 0.25 && !(t.length <= 3 && df <= 3);
+  });
+}
+
+var FULLART = null;
+function fullArticles(){
+  if(FULLART === null){
+    FULLART = U.filter(function(u){ return u.cur && u.kind==='조문'; });
+  }
+  return FULLART;
+}
+
+function buildPrompt(question, units, withTitles){
+  var p = [];
+  p.push('당신은 한국스포츠레저(주)의 사내규정을 찾아 주는 도우미입니다.');
+  p.push('');
+  p.push('## 지켜야 할 것');
+  p.push('1. 아래 자료에 적힌 내용만 근거로 답하세요. 추측해서 지어내지 마세요.');
+  p.push('2. 관련 조문이 여럿이면 하나만 고르지 말고 전부 찾아 쓰세요. 이 회사 사규는');
+  p.push('   정관 → 규정 → 시행세칙 → 지침 으로 짜여 있어, 한 사안이 여러 사규에');
+  p.push('   나뉘어 있는 것이 보통입니다. 기준은 규정에, 절차와 서식은 시행세칙·지침에');
+  p.push('   있는 식입니다. 한쪽만 보고 답하면 틀립니다.');
+  p.push('3. 사규끼리 어긋나면 이 회사 사규관리규정 제26조를 따르세요.');
+  p.push('   ① 정관·규정·시행세칙·지침 순으로 효력을 가지며, 상위 사규가 하위 사규에 우선한다.');
+  p.push('   ② 같은 순위끼리는 나중에 시행된 사규가 앞선다.');
+  p.push('   어긋나는 곳이 있으면 어느 쪽이 우선인지 밝혀 주세요.');
+  p.push('4. 자료에 없으면 "발췌에 없습니다"라고 말하고 어느 규정을 더 찾아보면 좋을지');
+  p.push('   알려 주세요. 일부만 있으면 어디까지가 자료에 있고 어디부터 없는지 나눠 주세요.');
+  p.push('');
+  p.push('## 답 형식');
+  p.push('### 답');
+  p.push('결론만 2~4줄.');
+  p.push('');
+  p.push('### 근거');
+  p.push('관련 조문을 빠짐없이, 사규 순위가 높은 것부터.');
+  p.push('- 규정명 제N조(제목) — 그 조문이 정한 것 한 줄');
+  p.push('시행세칙이나 지침이 어느 규정을 구체화하는 관계면 그 관계도 적어 주세요.');
+  p.push('');
+  p.push('### 확인할 점');
+  p.push('어긋나는 곳, 자료에 없는 부분, 예외·단서 조항. 없으면 "없음".');
+  p.push('');
+  p.push('마지막 줄에 이렇게 적으세요:');
+  p.push('결재·보고·감사에 인용할 조문은 원본 한글 파일에서 확인하세요.');
+  p.push('');
+  p.push('## 규정 지도 (현행 ' + REGS.filter(function(r){return r.cur;}).length + '건)');
+  p.push(regMap);
+  p.push('');
+  if(units.length){
+    p.push(units.length > 100
+      ? '## 현행 조문 전문 (' + units.length + '개 · 별표와 서식은 뺐습니다)'
+      : '## 조문 발췌 (' + units.length + '개 · 사규 순위가 높은 것부터)');
+    units = units.slice().sort(function(a,b){
+      return regRank(a.reg) - regRank(b.reg) ||
+             a.reg.localeCompare(b.reg,'ko') || (a.no||0) - (b.no||0);
+    });
+    units.forEach(function(u){
+      p.push('### [' + RANKNAME[regRank(u.reg)] + '] ' + u.reg + ' ' + u.label +
+             '  (시행 ' + u.date + ')');
+      p.push(u.text.replace(/<\/?(table|thead|tbody|tr|th|td)[^>]*>/g, ' ')
+                   .replace(/[ \t]+/g,' ').trim());
+      p.push('');
+    });
+  }
+  if(withTitles){
+    p.push('## 현행 조문·별표 제목 전체');
+    p.push('(본문은 없습니다. 어느 조문을 봐야 하는지 번호로 짚어 주세요.)');
+    p.push(titleList);
+    p.push('');
+  }
+  p.push('## 질문');
+  p.push(question);
+  return p.join('\n');
+}
+
+var AIS = [
+  ['ChatGPT', 'https://chatgpt.com/'],
+  ['Claude',  'https://claude.ai/new'],
+  ['Gemini',  'https://gemini.google.com/app']
+];
+
+function openAsk(){
+  var el = $('#ask');
+  if(!el){
+    el = document.createElement('div');
+    el.id='ask'; el.className='dlg';
+    el.innerHTML='<div class="dlg-box ask-box" role="dialog" aria-label="AI에게 물어보기">'+
+      '<div class="dlg-top"><b>AI에게 물어보기</b>'+
+        '<span class="dlg-sp"></span>'+
+        '<button class="dlg-x" title="닫기" aria-label="닫기">&times;</button></div>'+
+      '<div class="ask-body">'+
+        '<label class="ask-l" for="askq">무엇이 궁금하신가요? 평소 말로 쓰셔도 됩니다.</label>'+
+        '<textarea id="askq" rows="3" placeholder="예) 아버지가 돌아가시면 며칠 쉴 수 있나요?"></textarea>'+
+        '<div class="ask-meta" id="askmeta"></div>'+
+        '<div class="ask-scope">'+
+          '<label><input type="radio" name="askscope" value="hit" checked> 걸린 조문만<i>가볍습니다. 어느 AI든 됩니다</i></label>'+
+          '<label><input type="radio" name="askscope" value="title"> 조문 제목 전체<i>약 53KB. 어느 조문을 봐야 하는지 짚어 줍니다</i></label>'+
+          '<label><input type="radio" name="askscope" value="full"> 조문 본문 전체<i>약 400KB. Gemini처럼 큰 입력을 받는 AI에서만</i></label>'+
+        '</div>'+
+        '<div class="ask-go" id="askgo"></div>'+
+        '<p class="ask-note">페이지가 <b>질문과 조문을 클립보드에 복사</b>하고 AI 창을 엽니다. '+
+          '거기에 붙여넣기(Ctrl+V)만 하시면 됩니다. 서버도 계정 연결도 쓰지 않습니다.<br>'+
+          '사규 72건은 모두 알리오에 공시된 문서입니다. 다만 <b>질문에 적은 개인 사정은 외부 서비스로 전달</b>되니 유의하세요.</p>'+
+      '</div></div>';
+    document.body.appendChild(el);
+    el.addEventListener('click', function(e){
+      if(e.target===el || e.target.closest('.dlg-x')) closeAsk();
+    });
+    $('#askq').addEventListener('input', refreshAsk);
+    el.querySelectorAll('input[name=askscope]').forEach(function(r){
+      r.addEventListener('change', function(){ askTouched = true; refreshAsk(); });
+    });
+    $('#askgo').addEventListener('click', function(e){
+      var b=e.target.closest('button[data-ai]'); if(!b) return;
+      sendAsk(b.dataset.ai, b);
+    });
+  }
+  el.classList.add('on');
+  document.body.classList.add('noscroll');
+  var q=$('#askq');
+  if(!q.value) q.value = state.q || '';
+  refreshAsk();
+  setTimeout(function(){ q.focus(); }, 30);
+}
+function closeAsk(){
+  var el=$('#ask'); if(el) el.classList.remove('on');
+  document.body.classList.remove('noscroll');
+}
+
+var askTouched = false;
+function askScope(){
+  var r = document.querySelector('input[name=askscope]:checked');
+  return r ? r.value : 'hit';
+}
+function askPack(q){
+  var hits = q ? askHits(q, 14) : [];
+  var sc = askScope();
+  if(sc === 'full')  return {hits: fullArticles(), titles:false, kind:'full',  found:hits.length};
+  if(sc === 'title') return {hits: hits,           titles:true,  kind:'title', found:hits.length};
+  return {hits: hits, titles:false, kind:'hit', found:hits.length};
+}
+function refreshAsk(){
+  var q = $('#askq').value.trim();
+  var hits = q ? askHits(q, 14) : [];
+
+  /* 걸리는 조문이 없으면 제목 전체로 자동 전환 — 사람이 손대기 전까지만 */
+  if(q && !askTouched){
+    var want = hits.length ? 'hit' : 'title';
+    var r = document.querySelector('input[name=askscope][value="'+want+'"]');
+    if(r) r.checked = true;
+  }
+
+  var pack = askPack(q);
+  var size = q ? buildPrompt(q, pack.hits, pack.titles).length : 0;
+  var terms = askUsedTerms(q);
+
+  $('#askmeta').innerHTML = !q
+    ? '<span class="dim">질문을 적으면 보낼 자료를 고릅니다.</span>'
+    : ((terms.length ? '찾은 낱말 <b>' + terms.map(esc).join('</b> · <b>') + '</b> — ' : '') +
+       '조문 <b>' + hits.length + '개</b>' +
+       (hits.length ? ' (' + hits.slice(0,3).map(function(u){
+          return esc(u.reg + ' ' + u.label); }).join(' · ') + (hits.length>3?' 외':'') + ')' : '') +
+       (!hits.length ? '<span class="warn-s">규정에 그대로 쓰인 말이 없습니다. 아래에서 보낼 범위를 넓혀 주세요.</span>' : '') +
+       '<span class="dim"> · 보낼 꾸러미 ' + (size/1024).toFixed(1) + 'KB</span>');
+
+  $('#askgo').innerHTML = AIS.map(function(a){
+    return '<button class="aibtn" data-ai="'+a[0]+'"'+(q?'':' disabled')+'>'+a[0]+'에서 열기</button>';
+  }).join('') + '<button class="aibtn plain" data-ai="복사"'+(q?'':' disabled')+'>프롬프트만 복사</button>';
+}
+
+function sendAsk(which, btn){
+  var q = $('#askq').value.trim();
+  if(!q){ toast('질문을 적어 주세요'); return; }
+  var pack = askPack(q);
+  var text = buildPrompt(q, pack.hits, pack.titles);
+
+  /* 복사를 먼저 — 새 탭이 뜨면 클립보드 권한을 잃는 브라우저가 있다 */
+  var ok = false;
+  try{
+    var ta=document.createElement('textarea');
+    ta.value=text; ta.style.cssText='position:fixed;top:-9999px';
+    document.body.appendChild(ta); ta.select();
+    ok=document.execCommand('copy'); document.body.removeChild(ta);
+  }catch(e){}
+  if(!ok && navigator.clipboard) { try{ navigator.clipboard.writeText(text); ok=true; }catch(e){} }
+
+  if(which === '복사'){
+    toast(ok ? '복사했습니다. AI 창에 붙여넣으세요' : '복사에 실패했습니다');
+    if(btn){ var t=btn.textContent; btn.textContent='복사됨'; setTimeout(function(){btn.textContent=t;},1200); }
+    return;
+  }
+  var url='';
+  for(var i=0;i<AIS.length;i++) if(AIS[i][0]===which) url=AIS[i][1];
+  window.open(url, '_blank', 'noopener');
+  toast(ok ? '복사했습니다. 열린 창에 Ctrl+V 하세요' : '복사 실패 — 프롬프트만 복사를 눌러 보세요');
+}
+
 /* ───── 이벤트 ───── */
 function toast(msg){ var t=$('#toast'); t.textContent=msg; t.className='toast show';
   clearTimeout(toast.t); toast.t=setTimeout(function(){t.className='toast';},1600); }
@@ -1760,6 +2160,7 @@ document.addEventListener('click',function(e){
   if(d.q!==undefined){ state.q=d.q; $('#q').value=d.q; state.reg=''; render(); return; }
   if(d.goreg!==undefined){ state.reg=d.goreg; state.cat=''; render(); return; }
   if(d.diff!==undefined){ openDiff(d.diff); return; }
+  if(d.ask!==undefined){ openAsk(); return; }
   if(d.reset!==undefined){
     state.kind=''; state.cur=true; state.cat=''; state.sort='date';
     state.q=''; $('#q').value=''; state.reg='';
@@ -1813,7 +2214,9 @@ try{ applyTheme(localStorage.getItem('사규검색.dark')==='1'); }catch(e){ app
 
 /* 주소로 특정 조문 열기 */
 document.addEventListener('keydown',function(e){
-  if(e.key==='Escape'){ var el=$('#dlg'); if(el && el.classList.contains('on')){ closeDiff(); e.stopPropagation(); } }
+  if(e.key!=='Escape') return;
+  var a=$('#ask'); if(a && a.classList.contains('on')){ closeAsk(); e.stopPropagation(); return; }
+  var el=$('#dlg'); if(el && el.classList.contains('on')){ closeDiff(); e.stopPropagation(); }
 }, true);
 
 function openFromHash(){
@@ -1872,6 +2275,7 @@ _MID  = r"""</style>
         <button class="chip" data-kind="별표">별표·서식만</button>
         <button class="chip" data-old="1" id="oldbtn">구버전 포함</button>
         <button class="chip reset dim" data-reset="1" id="resetbtn">조건초기화</button>
+        <button class="askbtn" data-ask="1" title="질문과 근거 조문을 복사해 AI 창을 엽니다"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9z"/><path d="M18.5 16.5l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7z"/></svg>AI에게 물어보기</button>
         <span class="sp"></span>
         <span class="right">
           <span class="cnt" id="cnt"></span>
