@@ -859,6 +859,9 @@ body.noscroll{overflow:hidden}
 .dlg-sum b{color:var(--navy);font-weight:800}
 .dlg-note{display:block;margin-top:3px;font-size:11.5px;color:var(--ink-3)}
 .dlg-body{flex:1;overflow:auto;background:var(--bg)}
+.dlg-none{padding:64px 24px;text-align:center}
+.dlg-none b{display:block;font-size:15px;color:var(--ink-2);margin-bottom:8px}
+.dlg-none p{margin:0 0 18px;font-size:13px;color:var(--ink-3)}
 
 .cmp{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:1.72}
 .cmp col{width:50%}
@@ -1421,7 +1424,7 @@ function renderDoc(){
       '<td class="hc dim tl">',esc(r.cat.replace(/^\d+\.\s*/,'')),'</td>',
       '<td class="dt">',esc(r.date),'</td>',
       '<td class="gb">',(r.cur?'<span class="tag cur">현행</span>':'<span class="tag old">구버전</span>'),'</td>',
-      '<td class="hc dim">',r.arts,'</td></tr>');
+      '<td class="hc dim">',(r.arts||'&mdash;'),'</td></tr>');
   });
   h.push('</tbody></table></div>');
 
@@ -1695,6 +1698,20 @@ function drawDiff(){
   $('#dlg-pair').style.display = opts.length>1 ? '' : 'none';
 
   var nw=vs[diffState.ni], od=vs[diffState.oi];
+
+  if(!od.arts || !nw.arts){            /* 스캔본 등 본문이 없는 판 */
+    var side = !od.arts ? od : nw;
+    $('#dlg-sum').innerHTML='<b>비교할 수 없습니다.</b>'+
+      '<span class="dlg-note">'+esc(side.date)+' 판은 알리오에 스캔 이미지로만 공시되어 '+
+      '본문 글자가 없습니다. 알리오 원문을 내려받아 확인해 주세요.</span>';
+    $('#dlg-body').innerHTML='<div class="dlg-none">'+
+      '<b>'+esc(side.date)+' 판은 본문이 없습니다</b>'+
+      '<p>정관 제정본은 알리오에서 확인해 주세요.</p>'+
+      '<a class="go" href="'+esc(alioOf(diffState.reg))+'" target="_blank" rel="noopener">알리오 원문 &#8599;</a>'+
+      '</div>';
+    return;
+  }
+
   var r=buildDiff(od.rkey, nw.rkey, diffState.all);
   var n=r.mod+r.add+r.del;
   $('#dlg-sum').innerHTML = n
