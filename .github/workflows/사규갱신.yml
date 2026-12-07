@@ -1,0 +1,34 @@
+name: 사규갱신
+
+on:
+  schedule:
+    - cron: '0 6 * * 5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 알리오 확인 및 갱신
+        run: python 사규갱신.py .
+
+      - name: 변경분 반영
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "사규 자동갱신 $(date -u +'%Y-%m-%d')"
+            git push
+          else
+            echo "변경 없음"
+          fi
