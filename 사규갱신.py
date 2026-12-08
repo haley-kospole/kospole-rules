@@ -733,6 +733,27 @@ body.docview .searchbar{display:none}
 .body{flex:1;overflow-y:auto;padding:0 26px 80px}
 .inner{max-width:900px;padding-top:22px}
 
+/* ── 검색 결과: 사규 하나당 상자 하나 ── */
+.rbox{border:1px solid var(--line);border-radius:9px;background:var(--panel);margin:0 0 12px;overflow:hidden}
+.rbox-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 15px;
+  background:var(--line-2);border-bottom:1px solid var(--line)}
+.rb-n{background:none;border:0;padding:0;font-size:13.5px;font-weight:800;
+  color:var(--navy);letter-spacing:-.025em;text-align:left}
+.rb-n:hover{text-decoration:underline;text-underline-offset:3px}
+.rb-m{font-size:11px;color:var(--ink-3)}
+.rb-m .ov{color:#9a3412;font-weight:700}
+.rb-r{margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0}
+.rb-s{font-size:11px;color:var(--ink-3);opacity:.75;white-space:nowrap}
+.rb-c{font-size:11px;font-weight:700;color:var(--ink-2);background:var(--panel);
+  border:1px solid var(--line);border-radius:99px;padding:2px 10px;white-space:nowrap}
+.rbox-b{max-height:432px;overflow-y:auto;padding:0 15px;overscroll-behavior:contain}
+.rbox-b .hit{border:0;border-radius:0;background:none;margin:0;padding:13px 0;
+  border-bottom:1px solid var(--line-2)}
+.rbox-b .hit:last-child{border-bottom:0}
+.nobody{color:var(--ink-3);font-size:12.5px}
+.rbox-b .hit:hover{border-color:var(--line-2)}
+body.dark .rb-m .ov{color:#f0a79e}
+
 /* 결과 카드 */
 .hit{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 17px;margin-bottom:9px}
 .hit:hover{border-color:var(--sky)}
@@ -1169,6 +1190,14 @@ body.dark .tag.cur{color:#0f1620}
   .mlink{font-size:11.5px}
   .mapnote{margin-bottom:24px}
 }
+
+@media (max-width:780px){
+  .rbox-h{padding:9px 12px;gap:6px}
+  .rb-n{font-size:12.5px}
+  .rb-c{font-size:10.5px;padding:2px 8px}
+  .rb-s{font-size:10px}
+  .rbox-b{max-height:360px;padding:0 12px}
+}
 """
 
 _JS = r"""(function(){
@@ -1421,15 +1450,33 @@ function linkify(html){
 
 /* 잘린 조각에 반쪽짜리 태그가 남지 않게 다듬는다.
    표가 중간에서 끊겼으면 표 자체를 들어낸다 — 미리보기에 깨진 격자를 보이느니 낫다 */
-function tidySnip(s){
-  s = s.replace(/<[^>]*$/, '');                       /* 끝에 걸린 반쪽 태그 */
-  var open = (s.match(/<table\b/g)||[]).length;
-  var close = (s.match(/<\/table>/g)||[]).length;
-  if(open !== close){
-    var cut = s.lastIndexOf('<table');
-    if(open > close && cut >= 0) s = s.slice(0, cut);  /* 안 닫힌 표는 버린다 */
-    else s = s.replace(/^[\s\S]*?<\/table>/, '');      /* 앞이 잘린 표도 버린다 */
+/* 잘린 조각의 표 태그 짝을 맞춘다.
+   짝 없는 닫는 태그는 버리고, 끝에 남은 열린 태그는 닫아 준다.
+   짝이 안 맞으면 뒤따르는 상자까지 표 안으로 빨려 들어간다. */
+function balanceTags(s){
+  var RE=/<(\/?)(table|thead|tbody|tr|th|td)\b[^>]*>/g;
+  var out='', stack=[], pos=0, m;
+  while((m=RE.exec(s))){
+    out += s.slice(pos, m.index);
+    pos = RE.lastIndex;
+    var tag = m[2];
+    if(m[1] === '/'){
+      var k = stack.lastIndexOf(tag);
+      if(k < 0) continue;                       /* 짝 없는 닫는 태그는 버린다 */
+      while(stack.length > k+1) out += '</' + stack.pop() + '>';
+      out += m[0]; stack.pop();
+    }else{
+      if(tag !== 'table' && stack.indexOf('table') < 0){ out += '<table>'; stack.push('table'); }
+      out += m[0]; stack.push(tag);
+    }
   }
+  out += s.slice(pos);
+  while(stack.length) out += '</' + stack.pop() + '>';
+  return out;
+}
+function tidySnip(s){
+  s = s.replace(/<[^>]*$/, '');                 /* 끝에 걸린 반쪽 태그 */
+  s = balanceTags(s);
   return s.replace(/\n{3,}/g,'\n\n').trim();
 }
 function snip(text,terms,len,fromStart){
@@ -1490,7 +1537,11 @@ function render(){
   if(state.map){ renderMap(); return; }
   if(state.reg){ renderDoc(); return; }
   var r=search();
-  $('#cnt').textContent=r.hits.length.toLocaleString('ko-KR')+'건';
+  var nreg={}, nr=0;
+  r.hits.forEach(function(u){ if(!nreg[u.rkey]){ nreg[u.rkey]=1; nr++; } });
+  $('#cnt').textContent = (r.active && r.hits.length)
+    ? '규정 ' + nr + '개 · 조문 ' + r.hits.length.toLocaleString('ko-KR') + '건'
+    : r.hits.length.toLocaleString('ko-KR') + '건';
   if(!r.active){ renderHome(); return; }
   if(!r.hits.length){
     $('#body').innerHTML='<div class="inner"><div class="empty"><strong>결과가 없습니다</strong>'+
@@ -1501,23 +1552,47 @@ function render(){
   var terms=r.p.terms, h=['<div class="inner">'];
   if(r.loose) h.push('<div class="note" style="background:#f8fafc;border-color:#cbd5e1;border-left-color:#475569;color:#334155">',
     '넣으신 낱말을 <b>모두</b> 포함하는 조문은 없습니다. 일부만 포함하는 조문을 관련도 순으로 보여드립니다.</div>');
+  /* 한 사규는 한 상자에 담고, 상자 안에서만 스크롤한다.
+     여러 사규를 가로질러 보는 질의에서 사규끼리 견주기 쉽도록. */
+  var order=[], grp={};
   r.hits.slice(0,250).forEach(function(u){
-    h.push('<div class="hit"><div class="hit-top">',
-      '<span class="hit-reg">',esc(u.reg),'</span>',
-      goLink(u.reg,'알리오'),
-      '<span class="hit-meta">',esc(u.date),' ',esc(u.rev),' · ',esc(u.cat),
-        (u.cur?'':' · <b style="color:#9a3412">구버전</b>'),'</span></div>',
-      '<p class="hit-lab">',hi(u.label,terms),'</p>',
-      '<div class="hit-txt">',hiHtml(linkify(liveTables(mdTable(esc(snip(u.text,terms,u.kind==='별표'?1400:300,u.kind==='별표'))))),terms),'</div>',
-      '<div class="hit-act">',
-        '<button class="mini" data-open="',u.id,'">규정 전문에서 보기</button>',
-        '<button class="mini" data-cite="',u.id,'">조항 복사</button>',
-        '<button class="mini" data-full="',u.id,'">본문 복사</button>',
-      '</div></div>');
+    if(!grp[u.rkey]){ grp[u.rkey]=[]; order.push(u.rkey); }
+    grp[u.rkey].push(u);
+  });
+  order.forEach(function(k){
+    var us=grp[k], u0=us[0];
+    h.push('<div class="rbox"><div class="rbox-h">',
+      '<button class="rb-n" data-sreg="',esc(k),'" title="이 사규의 전문을 봅니다">',esc(u0.reg),'</button>',
+      goLink(u0.reg,'알리오'),
+      '<span class="rb-m">',esc(u0.date),' ',esc(u0.rev),' · ',esc(u0.cat.replace(/^\d+\.\s*/,'')),
+        (u0.cur?'':' · <b class="ov">구버전</b>'),'</span>',
+      '<span class="rb-r">',
+        (us.length>1 ? '<span class="rb-s">관련도순 정렬</span>' : ''),
+        '<span class="rb-c">조문 ',us.length,'개</span>',
+      '</span>',
+      '</div><div class="rbox-b">');
+    us.forEach(function(u){
+      var tx = hiHtml(linkify(liveTables(mdTable(esc(snip(u.text,terms,u.kind==='별표'?1400:300,u.kind==='별표'))))),terms);
+      h.push('<div class="hit">',
+        '<p class="hit-lab">',hi(u.label,terms),'</p>',
+        '<div class="hit-txt">',tx,'</div>',
+        '<div class="hit-act">',
+          '<button class="mini" data-open="',u.id,'">규정 전문에서 보기</button>',
+          '<button class="mini" data-cite="',u.id,'">조항 복사</button>',
+          '<button class="mini" data-full="',u.id,'">본문 복사</button>',
+        '</div></div>');
+    });
+    h.push('</div></div>');
   });
   if(r.hits.length>250) h.push('<div class="empty">상위 250건만 표시했습니다. 낱말을 더 넣어 범위를 좁혀 보세요.</div>');
   h.push('</div>');
   $('#body').innerHTML=h.join('');
+  /* 표·서식 조각은 브라우저가 미리보기를 통째로 걸러 내기도 한다. 빈칸으로 두지 않는다 */
+  var tts=$('#body').querySelectorAll('.rbox .hit-txt');
+  for(var ti=0;ti<tts.length;ti++){
+    if(!tts[ti].textContent.trim())
+      tts[ti].innerHTML='<span class="nobody">표·서식으로만 이루어진 조각이라 미리보기가 없습니다. 아래 ‘규정 전문에서 보기’로 확인하세요.</span>';
+  }
   $('#body').scrollTop=0;
 }
 
@@ -2369,7 +2444,7 @@ function openAsk(){
         '<div class="ask-meta" id="askmeta"></div>'+
         '<p class="ask-note">페이지가 <b>질문과 조문을 클립보드에 복사</b>하고 AI 창을 엽니다. '+
           '거기에 붙여넣기(Ctrl+V)만 하시면 됩니다. 서버도 계정 연결도 쓰지 않습니다.<br>'+
-          '사규 72건은 모두 알리오에 공시된 문서입니다. 다만 <b>질문에 적은 개인 사정은 외부 서비스로 전달</b>되니 유의하세요.</p>'+
+          '이 페이지의 사규는 모두 알리오에 공시된 문서입니다. 다만 <b>질문에 적은 개인 사정은 외부 서비스로 전달</b>되니 유의하세요.</p>'+
         '<div class="ask-scope">'+
           '<label><input type="radio" name="askscope" value="hit" checked> 걸린 조문만<i>[로그인 불필요] 가볍습니다. 어느 AI든 됩니다.</i></label>'+
           '<label><input type="radio" name="askscope" value="full"> 조문 본문 전체<i>[로그인 필요] 약 400KB · 파일 업로드 기반 AI 작동</i></label>'+
@@ -2567,6 +2642,7 @@ document.addEventListener('click',function(e){
   if(d.tog!==undefined){ t.parentNode.classList.toggle('open'); return; }
   if(d.reg!==undefined){ listScroll=0; fromMap=false; state.map=false; state.reg=d.reg; state.cat=''; state.fx=''; render(); return; }
   if(d.cat!==undefined){ state.map=false; state.cat=d.cat; state.reg=''; state.q=''; $('#q').value=''; render(); return; }
+  if(d.sreg!==undefined){ listScroll=$('#body').scrollTop; fromMap=false; state.map=false; state.reg=d.sreg; state.fx=''; render(); return; }
   if(d.open!==undefined){ var u=U[+d.open]; listScroll=$('#body').scrollTop; state.reg=u.rkey; state.jump=u.id; render(); return; }
   if(d.cite!==undefined){ copy(cite(U[+d.cite]),t,'조항 표기를 복사했습니다'); return; }
   if(d.q!==undefined){ state.q=d.q; $('#q').value=d.q; state.reg=''; render(); return; }
