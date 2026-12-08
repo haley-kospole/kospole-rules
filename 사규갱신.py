@@ -524,12 +524,17 @@ def parse(path, category):
 
 
 def chunk_plain(raw, size=1400):
+    """조문 형식이 아닌 지침·별표를 덩어리로 나눈다.
+
+    제목은 덩어리 앞머리의 짧은 줄에서 가져오는데, 문장 조각이나 서식 이름이
+    섞여 들어오면 목록이 못 쓰게 된다(예: '부서가 그 결과를 확인하고 …').
+    아래 _good_head 로 걸러 내고, 같은 제목이 겹치면 번호를 붙인다.
+    """
     blocks, cur, n, depth = [], [], 0, 0
     head = ''
     for para in raw.split('\n'):
         s = para.strip()
-        if (s and len(s) < 40 and not s.startswith('|') and '<' not in s
-                and re.match(r'^[Ⅰ-Ⅹⅰ-ⅹ0-9가-힣\s.·\-]+$', s)):
+        if _good_head(s):
             head = s
         cur.append(para); n += len(para)
         depth += para.count('<table>') - para.count('</table>')
@@ -537,15 +542,45 @@ def chunk_plain(raw, size=1400):
             blocks.append((head, '\n'.join(cur))); cur, n = [], 0
     if cur:
         blocks.append((head, '\n'.join(cur)))
-    out = []
-    for i, (h, t) in enumerate(blocks, 1):
-        t = t.strip()
-        if t:
-            out.append({'kind': '항목', 'no': i, 'title': h or f'본문 {i}',
-                        'chapter': '', 'text': t})
+
+    seen, out = {}, []
+    for i, (h, txt) in enumerate(blocks, 1):
+        txt = txt.strip()
+        if not txt:
+            continue
+        h = re.sub(r'\s+', ' ', h).strip()
+        if not h:
+            h = '본문 %d' % i
+        seen[h] = seen.get(h, 0) + 1
+        if seen[h] > 1:
+            h = '%s (%d)' % (h, seen[h])
+        out.append({'kind': '항목', 'no': i, 'title': h, 'chapter': '', 'text': txt})
     return out
 
 
+# 문장 끝맺음·목록기호·서식 이름처럼 제목이 될 수 없는 줄
+_BAD_HEAD_END = ('다', '다.', '함', '함.', '음', '음.', '것', '것.', '바람', '요망')
+_BAD_HEAD_WORD = ('서식', '신고서', '신청서', '확인서', '보고서', '회의록', '목차', '목 차')
+
+
+def _good_head(s):
+    if not s or len(s) > 24 or len(s) < 2:
+        return False
+    if s.startswith(('|', '-', '·', '○', '□', '※', '*')):
+        return False
+    if '<' in s:
+        return False
+    if not re.match(r'^[Ⅰ-Ⅹⅰ-ⅹ0-9가-힣A-Za-z\s.·\-]+$', s):
+        return False
+    flat = re.sub(r'\s+', '', s)
+    if flat.endswith(_BAD_HEAD_END):
+        return False
+    for w in _BAD_HEAD_WORD:
+        if re.sub(r'\s+', '', w) in flat:
+            return False
+    if re.match(r'^\d+$', flat):                 # 쪽번호
+        return False
+    return True
 
 
 def build_index(src_root):
@@ -868,6 +903,9 @@ body.dark .askbtn svg{color:#6b4a12}
 .aibtn.plain{flex:1 1 100%;border-color:var(--line);background:var(--panel);color:var(--ink-2);font-weight:600}
 .aibtn.plain:hover:not([disabled]){border-color:var(--ink-3);background:var(--line-2);color:var(--ink)}
 .aibtn[disabled]{opacity:.4;cursor:default}
+.ask-big{margin:10px 0 0;font-size:12px;color:var(--warn);line-height:1.65}
+.ask-big:empty{display:none}
+.ask-big b{color:var(--warn);font-weight:800}
 .ask-note{margin:16px 0 0;padding-top:13px;border-top:1px solid var(--line-2);
   font-size:11.5px;color:var(--ink-3);line-height:1.75}
 .ask-note b{color:var(--ink-2);font-weight:700}
@@ -1237,12 +1275,25 @@ function search(){
 
 /* ───── 하이라이트 / 발췌 ───── */
 function hi(text,terms){
-  var h=esc(text);
-  terms.forEach(function(t){
-    if(!t) return;
-    h=h.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g'),function(m){return '\u0001'+m+'\u0002';});
-  });
-  return h.replace(/\u0001/g,'<mark>').replace(/\u0002/g,'</mark>');
+  return hiHtml(esc(text), terms);
+}
+/* 이미 태그가 섞인 글에 형광펜을 칠한다.
+   태그 안쪽(<td colspan=2> 의 2 같은 것)은 건드리지 않는다.
+   건드리면 태그가 깨져 화면에 <td></td> 가 글자로 보인다. */
+function hiHtml(html, terms){
+  if(!terms || !terms.length) return html;
+  var parts = String(html).split(/(<[^>]*>)/);
+  for(var i=0;i<parts.length;i++){
+    if(i % 2) continue;                       /* 홀수 칸은 태그 그대로 둔다 */
+    var h = parts[i];
+    terms.forEach(function(t){
+      if(!t) return;
+      h = h.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'g'),
+                    function(m){ return '\u0001'+m+'\u0002'; });
+    });
+    parts[i] = h.replace(/\u0001/g,'<mark>').replace(/\u0002/g,'</mark>');
+  }
+  return parts.join('');
 }
 /* 「인사규정」 → 우리 페이지 내부로, 「근로기준법」 → 국가법령정보센터로 */
 function linkify(html){
@@ -1340,7 +1391,7 @@ function render(){
       '<span class="hit-meta">',esc(u.date),' ',esc(u.rev),' · ',esc(u.cat),
         (u.cur?'':' · <b style="color:#9a3412">구버전</b>'),'</span></div>',
       '<p class="hit-lab">',hi(u.label,terms),'</p>',
-      '<div class="hit-txt">',linkify(liveTables(mdTable(hi(snip(u.text,terms,u.kind==='별표'?1400:300,u.kind==='별표'),terms)))),'</div>',
+      '<div class="hit-txt">',hiHtml(linkify(liveTables(mdTable(esc(snip(u.text,terms,u.kind==='별표'?1400:300,u.kind==='별표'))))),terms),'</div>',
       '<div class="hit-act">',
         '<button class="mini" data-open="',u.id,'">규정 전문에서 보기</button>',
         '<button class="mini" data-cite="',u.id,'">조항 복사</button>',
@@ -1485,7 +1536,7 @@ function renderDoc(){
     h.push('<div class="art" id="a',u.id,'">',
       '<button class="mini art-cite" data-cite="',u.id,'">조항 복사</button>',
       '<h3>',hi(u.label,terms),'</h3>',
-      '<div class="artbody">',indentBody(linkify(liveTables(mdTable(hi(u.text,terms))))),'</div>','</div>');
+      '<div class="artbody">',indentBody(hiHtml(linkify(liveTables(mdTable(esc(u.text)))),terms)),'</div>','</div>');
   });
   h.push('</div>');
   $('#body').innerHTML=h.join('');
@@ -1893,7 +1944,9 @@ function askHits(q, limit){
     var df = dfOf(t);
     if(df === 0 || df > N * 0.25) return;        /* 너무 흔하면 버린다 */
     if(t.length <= 3 && df <= 3) return;         /* 짧은데 드물면 우연히 걸린 토막이다 */
-    good.push({t: t, w: Math.log(N / df)});
+    var w = Math.log(N / df);
+    if(/\d/.test(t)) w *= 0.35;                  /* 4명·100만원 같은 수치는 우연히 겹치기 쉽다 */
+    good.push({t: t, w: w});
   });
   if(!good.length) return [];
   good.sort(function(a,b){ return b.w - a.w; });
@@ -2032,6 +2085,7 @@ function openAsk(){
           '<label><input type="radio" name="askscope" value="full"> 조문 본문 전체<i>약 400KB. Gemini처럼 큰 입력을 받는 AI에서만</i></label>'+
         '</div>'+
         '<div class="ask-go" id="askgo"></div>'+
+        '<p class="ask-big" id="askbig"></p>'+
         '<p class="ask-note">페이지가 <b>질문과 조문을 클립보드에 복사</b>하고 AI 창을 엽니다. '+
           '거기에 붙여넣기(Ctrl+V)만 하시면 됩니다. 서버도 계정 연결도 쓰지 않습니다.<br>'+
           '사규 72건은 모두 알리오에 공시된 문서입니다. 다만 <b>질문에 적은 개인 사정은 외부 서비스로 전달</b>되니 유의하세요.</p>'+
@@ -2097,9 +2151,42 @@ function refreshAsk(){
        (!hits.length ? '<span class="warn-s">규정에 그대로 쓰인 말이 없습니다. 아래에서 보낼 범위를 넓혀 주세요.</span>' : '') +
        '<span class="dim"> · 보낼 꾸러미 ' + (size/1024).toFixed(1) + 'KB</span>');
 
+  var big = size > 60000;
   $('#askgo').innerHTML = AIS.map(function(a){
     return '<button class="aibtn" data-ai="'+a[0]+'"'+(q?'':' disabled')+'>'+a[0]+'에서 열기</button>';
-  }).join('') + '<button class="aibtn plain" data-ai="복사"'+(q?'':' disabled')+'>프롬프트만 복사</button>';
+  }).join('') +
+    '<button class="aibtn plain" data-ai="파일"'+(q?'':' disabled')+'>' +
+      (big ? '파일로 내려받기 (권장)' : '파일로 내려받기') + '</button>' +
+    '<button class="aibtn plain" data-ai="복사"'+(q?'':' disabled')+'>프롬프트만 복사</button>';
+  var warn = $('#askbig');
+  if(warn) warn.innerHTML = big
+    ? '꾸러미가 커서 붙여넣기가 잘린다면 <b>파일로 내려받아 AI 창에 끌어다 놓으세요.</b> ' +
+      'ChatGPT·Claude·Gemini 모두 txt 파일을 그대로 읽습니다.'
+    : '';
+}
+
+function copyText(text){
+  try{
+    var ta=document.createElement('textarea');
+    ta.value=text; ta.style.cssText='position:fixed;top:-9999px';
+    document.body.appendChild(ta); ta.select();
+    var ok=document.execCommand('copy'); document.body.removeChild(ta);
+    if(ok) return true;
+  }catch(e){}
+  if(navigator.clipboard){ try{ navigator.clipboard.writeText(text); return true; }catch(e){} }
+  return false;
+}
+function dlPrompt(text){
+  copyText(text);               /* 내려받기가 막힌 환경을 위해 클립보드에도 넣어 둔다 */
+  try{
+    var blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '사규질문_' + new Date().toISOString().slice(0,10) + '.txt';
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    return true;
+  }catch(e){ return false; }
 }
 
 function sendAsk(which, btn){
@@ -2107,26 +2194,28 @@ function sendAsk(which, btn){
   if(!q){ toast('질문을 적어 주세요'); return; }
   var pack = askPack(q);
   var text = buildPrompt(q, pack.hits, pack.titles);
+  var big = text.length > 60000;
+
+  if(which === '파일'){
+    toast(dlPrompt(text) ? '파일을 내려받았습니다 (클립보드에도 넣었습니다)'
+                         : '내려받기가 막혀 클립보드에만 넣었습니다');
+    return;
+  }
 
   /* 복사를 먼저 — 새 탭이 뜨면 클립보드 권한을 잃는 브라우저가 있다 */
-  var ok = false;
-  try{
-    var ta=document.createElement('textarea');
-    ta.value=text; ta.style.cssText='position:fixed;top:-9999px';
-    document.body.appendChild(ta); ta.select();
-    ok=document.execCommand('copy'); document.body.removeChild(ta);
-  }catch(e){}
-  if(!ok && navigator.clipboard) { try{ navigator.clipboard.writeText(text); ok=true; }catch(e){} }
+  var ok = copyText(text);
 
   if(which === '복사'){
     toast(ok ? '복사했습니다. AI 창에 붙여넣으세요' : '복사에 실패했습니다');
     if(btn){ var t=btn.textContent; btn.textContent='복사됨'; setTimeout(function(){btn.textContent=t;},1200); }
     return;
   }
+  if(big) dlPrompt(text);                  /* 붙여넣기가 잘릴 수 있으니 파일도 같이 */
   var url='';
   for(var i=0;i<AIS.length;i++) if(AIS[i][0]===which) url=AIS[i][1];
   window.open(url, '_blank', 'noopener');
-  toast(ok ? '복사했습니다. 열린 창에 Ctrl+V 하세요' : '복사 실패 — 프롬프트만 복사를 눌러 보세요');
+  toast(big ? '파일을 내려받았습니다. 열린 창에 끌어다 놓으세요'
+            : (ok ? '복사했습니다. 열린 창에 Ctrl+V 하세요' : '복사 실패 — 파일로 내려받기를 눌러 보세요'));
 }
 
 /* ───── 이벤트 ───── */
