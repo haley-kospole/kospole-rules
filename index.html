@@ -266,7 +266,8 @@ body.dark .askbtn svg{color:#6b4a12}
 .ask-big{margin:10px 0 0;font-size:12px;color:var(--warn);line-height:1.65}
 .ask-big:empty{display:none}
 .ask-big b{color:var(--warn);font-weight:800}
-.ask-note{margin:16px 0 0;padding-top:13px;border-top:1px solid var(--line-2);
+.ask-note{margin:10px 0 0;padding:11px 13px;border:1px dashed var(--line);
+  border-radius:7px;background:var(--line-2);
   font-size:11.5px;color:var(--ink-3);line-height:1.75}
 .ask-note b{color:var(--ink-2);font-weight:700}
 @media (max-width:780px){
@@ -1648,18 +1649,17 @@ function openAsk(){
         '<button class="dlg-x" title="닫기" aria-label="닫기">&times;</button></div>'+
       '<div class="ask-body">'+
         '<label class="ask-l" for="askq">무엇이 궁금하신가요? 평소 말로 쓰셔도 됩니다.</label>'+
-        '<textarea id="askq" rows="3" placeholder="예) 아버지가 돌아가시면 며칠 쉴 수 있나요?"></textarea>'+
+        '<textarea id="askq" rows="3" placeholder="예) 경조사 휴가 며칠 쓸 수 있나요?"></textarea>'+
         '<div class="ask-meta" id="askmeta"></div>'+
-        '<div class="ask-scope">'+
-          '<label><input type="radio" name="askscope" value="hit" checked> 걸린 조문만<i>가볍습니다. 어느 AI든 됩니다</i></label>'+
-          '<label><input type="radio" name="askscope" value="title"> 조문 제목 전체<i>약 53KB. 어느 조문을 봐야 하는지 짚어 줍니다</i></label>'+
-          '<label><input type="radio" name="askscope" value="full"> 조문 본문 전체<i>약 400KB. Gemini처럼 큰 입력을 받는 AI에서만</i></label>'+
-        '</div>'+
-        '<div class="ask-go" id="askgo"></div>'+
-        '<p class="ask-big" id="askbig"></p>'+
         '<p class="ask-note">페이지가 <b>질문과 조문을 클립보드에 복사</b>하고 AI 창을 엽니다. '+
           '거기에 붙여넣기(Ctrl+V)만 하시면 됩니다. 서버도 계정 연결도 쓰지 않습니다.<br>'+
           '사규 72건은 모두 알리오에 공시된 문서입니다. 다만 <b>질문에 적은 개인 사정은 외부 서비스로 전달</b>되니 유의하세요.</p>'+
+        '<div class="ask-scope">'+
+          '<label><input type="radio" name="askscope" value="hit" checked> 걸린 조문만<i>[로그인 불필요] 가볍습니다. 어느 AI든 됩니다.</i></label>'+
+          '<label><input type="radio" name="askscope" value="full"> 조문 본문 전체<i>[로그인 필요] 약 400KB · 파일 업로드 기반 AI 작동</i></label>'+
+        '</div>'+
+        '<div class="ask-go" id="askgo"></div>'+
+        '<p class="ask-big" id="askbig"></p>'+
       '</div></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function(e){
@@ -1708,9 +1708,9 @@ function refreshAsk(){
   var q = $('#askq').value.trim();
   var hits = q ? askHits(q, 14) : [];
 
-  /* 걸리는 조문이 없으면 제목 전체로 자동 전환 — 사람이 손대기 전까지만 */
+  /* 걸리는 조문이 없으면 본문 전체로 자동 전환 — 사람이 손대기 전까지만 */
   if(q && !askTouched){
-    var want = hits.length ? 'hit' : 'title';
+    var want = hits.length ? 'hit' : 'full';
     var r = document.querySelector('input[name=askscope][value="'+want+'"]');
     if(r) r.checked = true;
   }
@@ -1725,7 +1725,9 @@ function refreshAsk(){
        '조문 <b>' + hits.length + '개</b>' +
        (hits.length ? ' (' + hits.slice(0,3).map(function(u){
           return esc(u.reg + ' ' + u.label); }).join(' · ') + (hits.length>3?' 외':'') + ')' : '') +
-       (!hits.length ? '<span class="warn-s">규정에 그대로 쓰인 말이 없습니다. 아래에서 보낼 범위를 넓혀 주세요.</span>' : '') +
+       (!hits.length ? '<span class="warn-s">규정에 그대로 쓰인 말이 없습니다. ' +
+          (askScope()==='full' ? '조문 본문 전체를 보냅니다.' : '아래에서 <b>조문 본문 전체</b>를 골라 주세요.') +
+          '</span>' : '') +
        '<span class="dim"> · 보낼 꾸러미 ' + (size/1024).toFixed(1) + 'KB</span>');
 
   var big = size > 60000;
