@@ -34,8 +34,13 @@ input{font-family:inherit}
 .main{display:flex;flex-direction:column;overflow:hidden}
 
 /* ── 헤더 ── */
-.brand{padding:18px 20px 14px;border-bottom:1px solid var(--line-2)}
-.brand .bt{display:block;width:100%;min-width:0;background:none;border:0;padding:0;text-align:left;border-radius:6px}
+.brand{padding:18px 20px 14px;border-bottom:1px solid var(--line-2);display:flex;align-items:flex-start;gap:8px}
+.brand .bt{flex:1;display:block;min-width:0;background:none;border:0;padding:0;text-align:left;border-radius:6px}
+.mapbtn{flex-shrink:0;margin-top:1px;padding:4px 11px;border:1px solid var(--line);background:var(--panel);
+  border-radius:99px;font-size:11.5px;font-weight:700;color:var(--ink-2);letter-spacing:-.02em;white-space:nowrap}
+.mapbtn:hover{border-color:var(--navy);color:var(--navy);background:var(--accent-soft)}
+.mapbtn.on{background:var(--navy);border-color:var(--navy);color:#fff}
+body.dark .mapbtn.on{color:#0f1620}
 .brand .bt:hover h1{color:var(--blue)}
 .brand h1{margin:0;font-size:19.5px;font-weight:800;letter-spacing:-.035em;color:var(--navy)}
 .brand p{margin:3px 0 0;font-size:11.5px;color:var(--ink-3);letter-spacing:.01em}
@@ -400,6 +405,26 @@ a.law:hover{border-bottom-style:solid}
 .go:hover{border-color:var(--navy);background:var(--accent-soft)}
 .doc-head h2 .go{font-size:12px;margin-left:10px;vertical-align:5px}
 
+/* ── 사규 현황판 ── */
+.mapbox{border:1px solid var(--line);border-radius:8px;overflow:auto;margin:0 0 14px}
+.mapt{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed;min-width:760px}
+.mapt th,.mapt td{border:1px solid var(--line);padding:9px 10px;vertical-align:top}
+.mapt thead th{background:var(--line-2);color:var(--navy);text-align:center;font-weight:700;
+  padding:9px 8px;line-height:1.45;border-bottom:1px solid var(--line);white-space:nowrap}
+.mapt thead th i{display:block;font-style:normal;font-size:15px;font-weight:800;margin-top:1px;
+  font-variant-numeric:tabular-nums}
+.mapt thead th.ch{background:var(--accent-soft)}
+.mapt tbody th.rh{background:var(--line-2);text-align:center;font-weight:700;color:var(--ink);
+  line-height:1.4;vertical-align:middle}
+.mapt tbody th.rh span{display:block;font-weight:600;font-size:11px;color:var(--ink-3);margin-top:3px}
+.mapt td.e{background:var(--line-2);opacity:.45}
+.mlink{display:block;width:100%;text-align:left;background:none;border:0;padding:3px 3px;
+  font-size:12.5px;color:var(--blue);text-decoration:underline;text-underline-offset:2px;
+  line-height:1.5;letter-spacing:-.01em;border-radius:3px}
+.mlink:hover{color:var(--navy);background:var(--accent-soft)}
+.mapnote{margin:0 0 30px;font-size:11.5px;color:var(--ink-3);line-height:1.85}
+.mapnote b{color:var(--ink-2);font-weight:700}
+
 /* ── 목록으로 돌아가기 ── */
 .doc-head .m{display:flex;align-items:center;flex-wrap:wrap}
 .doc-head .m .m-t{white-space:nowrap}
@@ -497,6 +522,15 @@ body.dark .tag.cur{color:#0f1620}
   .vboard .rv{font-size:10.5px}
   .tag{width:46px;height:19px;font-size:9.5px}
 }
+
+@media (max-width:780px){
+  .brand{padding-right:13px}
+  .mapbtn{padding:3px 9px;font-size:11px}
+  .mapt{font-size:11.5px;min-width:680px}
+  .mapt th,.mapt td{padding:7px 7px}
+  .mlink{font-size:11.5px}
+  .mapnote{margin-bottom:24px}
+}
 </style>
 </head>
 <body>
@@ -508,6 +542,7 @@ body.dark .tag.cur{color:#0f1620}
         <h1>전자규정집</h1>
         <p>한국스포츠레저(주) 내부규정</p>
       </button>
+      <button class="mapbtn" data-map="1" id="mapbtn" title="사규 현황판 — 분류와 구분으로 한눈에 보기">현황판</button>
     </div>
     <div class="side-scroll" id="side"></div>
     <div class="side-foot">
@@ -642,7 +677,7 @@ function goLink(reg,label){
 
 var $=function(s){return document.querySelector(s);};
 var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
-var state={q:'',cat:'',kind:'',reg:'',cur:true,sort:'date',fx:''};
+var state={q:'',cat:'',kind:'',reg:'',cur:true,sort:'date',fx:'',map:false};
 
 /* 규정명 → 그 규정의 현행 rkey */
 var regIndex={};
@@ -854,8 +889,10 @@ function syncChips(){
 function render(){
   syncChips();
   renderSide();
-  /* 세부 조문 페이지에서는 위 검색창을 쓰지 않는다 */
-  document.body.classList.toggle('docview', !!state.reg);
+  /* 세부 조문 페이지와 현황판에서는 위 검색창을 쓰지 않는다 */
+  document.body.classList.toggle('docview', !!state.reg || state.map);
+  var mb=$('#mapbtn'); if(mb) mb.classList.toggle('on', !!state.map);
+  if(state.map){ renderMap(); return; }
   if(state.reg){ renderDoc(); return; }
   var r=search();
   $('#cnt').textContent=r.hits.length.toLocaleString('ko-KR')+'건';
@@ -997,8 +1034,8 @@ function renderDoc(){
         '<button class="fxb" data-fx="1" title="다음 (Enter)">&#9660;</button>',
       '</span>',
       '<button class="backbtn" data-back="1" title="',
-        (state.q ? '검색 결과로 돌아갑니다' : '규정 목록으로 돌아갑니다'),
-        '">&#8249;&nbsp;목록으로</button>',
+        (fromMap ? '현황판으로 돌아갑니다' : (state.q ? '검색 결과로 돌아갑니다' : '규정 목록으로 돌아갑니다')),
+        '">&#8249;&nbsp;', (fromMap ? '현황판으로' : '목록으로'), '</button>',
     '</div></div>');
   h.push('</div>');                      /* doc-top 끝 — 표 위까지만 고정한다 */
 
@@ -1046,9 +1083,93 @@ function renderDoc(){
   if(!FX.hits.length) $('#body').scrollTop=0;
 }
 
+/* ───── 사규 현황판 ─────
+   사규관리규정 제26조의 효력순위(정관·규정·시행세칙·지침)를 가로축으로,
+   알리오 공시 분류를 세로축으로 놓고 현행 사규를 한 장에 편다. */
+var MAPKIND = ['정관','규정','시행세칙','지침'];
+function mapKind(name){
+  var n = String(name||'').replace(/\s+/g,'');
+  if(n.indexOf('정관') === 0) return '정관';
+  if(/세칙$/.test(n))          return '시행세칙';
+  if(/지침$|강령$/.test(n))    return '지침';
+  return '규정';                       /* ~규정, ~기준 */
+}
+function renderMap(){
+  var cur = REGS.filter(function(r){ return r.cur; });
+  var grid = {}, kc = {};
+  MAPKIND.forEach(function(k){ kc[k]=0; });
+  CATS.forEach(function(c){ grid[c]={}; MAPKIND.forEach(function(k){ grid[c][k]=[]; }); });
+  cur.forEach(function(r){
+    if(!grid[r.cat]) { grid[r.cat]={}; MAPKIND.forEach(function(k){ grid[r.cat][k]=[]; }); }
+    var k = mapKind(r.reg);
+    grid[r.cat][k].push(r); kc[k]++;
+  });
+  MAPKIND.forEach(function(k){
+    CATS.forEach(function(c){
+      if(grid[c]) grid[c][k].sort(function(a,b){ return a.reg.localeCompare(b.reg,'ko'); });
+    });
+  });
+
+  var h=['<div class="inner">','<div class="doc-top">'];
+  h.push('<div class="doc-head"><h2>',
+    '<button class="iconbtn dh-home" data-home="1" title="처음으로" aria-label="처음으로">',HOME_SVG,'</button>',
+    '사규 현황판',
+    '<a class="go" href="',esc(DATA.alioList||'#'),'" target="_blank" rel="noopener">알리오 목록 &#8599;</a>',
+    '</h2>',
+    '<div class="m"><span class="m-t">현행 ',cur.length,'건 · 분류 ',CATS.filter(function(c){
+      return cur.some(function(r){return r.cat===c;}); }).length,'개 · 구분은 사규관리규정 제26조 효력순위</span>',
+      '<button class="backbtn" data-mapx="1" title="현황판을 닫고 보던 화면으로 돌아갑니다">&times;&nbsp;닫기</button>',
+    '</div>',
+    '</div>');
+  h.push('</div>');
+
+  h.push('<div class="mapbox"><table class="mapt"><colgroup>',
+    '<col style="width:15%"><col style="width:7%"><col style="width:23%">',
+    '<col style="width:22%"><col style="width:33%"></colgroup>');
+  h.push('<thead><tr><th class="ch">구분<i>',cur.length,'</i></th>');
+  MAPKIND.forEach(function(k){ h.push('<th>',k,'<i>',kc[k],'</i></th>'); });
+  h.push('</tr></thead><tbody>');
+  CATS.forEach(function(c){
+    var n = MAPKIND.reduce(function(t,k){ return t + (grid[c]?grid[c][k].length:0); },0);
+    if(!n) return;
+    h.push('<tr><th class="rh">',esc(c.replace(/^\d+\.\s*/,'')),'<span>',n,'종</span></th>');
+    MAPKIND.forEach(function(k){
+      var rs = grid[c][k];
+      if(!rs.length){ h.push('<td class="e"></td>'); return; }
+      h.push('<td>');
+      rs.forEach(function(r){
+        h.push('<button class="mlink" data-mreg="',esc(r.rkey),'">',esc(r.reg),'</button>');
+      });
+      h.push('</td>');
+    });
+    h.push('</tr>');
+  });
+  h.push('</tbody></table></div>');
+  h.push('<p class="mapnote">',
+    '&middot; 알리오에 공시된 <b>현행 사규</b>만 담았습니다. 과거 개정본은 규정명을 누르면 게시판으로 나옵니다.<br>',
+    '&middot; 분류와 사규 목록은 <b>알리오 공시 분류</b>를 그대로 따르며, <b>매주 금요일</b> 자동으로 맞춰집니다.',
+    '</p>');
+  h.push('</div>');
+  $('#body').innerHTML=h.join('');
+  $('#body').scrollTop=0;
+}
+
+function closeMap(){
+  var b = mapBack; mapBack = null;
+  state.map = false; fromMap = false; state.fx = '';
+  if(b){
+    state.q = b.q; $('#q').value = b.q;
+    state.cat = b.cat; state.kind = b.kind; state.reg = b.reg;
+  }
+  render();
+  if(b && b.sc) $('#body').scrollTop = b.sc;
+}
+
 /* ───── 세부 조문 페이지의 찾기 (Ctrl+F 처럼) ───── */
 var HOME_SVG='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.6 12 3.2l9 7.4"/><path d="M5.4 9.4V20.3h13.2V9.4"/><path d="M9.8 20.3v-5.4h4.4v5.4"/></svg>';
 var listScroll=0;          /* 목록에서 조문으로 들어가기 직전의 스크롤 위치 */
+var fromMap=false;         /* 현황판에서 들어왔는지 */
+var mapBack=null;          /* 현황판을 열기 직전 화면 */
 var FX={q:'',hits:[],i:-1};
 function fxReset(){ FX.q=''; FX.hits=[]; FX.i=-1; fxNum(); }
 function fxNum(){
@@ -1849,13 +1970,22 @@ document.addEventListener('click',function(e){
   var d=t.dataset;
   if(d.goreg!==undefined) e.preventDefault();
   if(d.tog!==undefined){ t.parentNode.classList.toggle('open'); return; }
-  if(d.reg!==undefined){ listScroll=0; state.reg=d.reg; state.cat=''; state.fx=''; render(); return; }
-  if(d.cat!==undefined){ state.cat=d.cat; state.reg=''; state.q=''; $('#q').value=''; render(); return; }
+  if(d.reg!==undefined){ listScroll=0; fromMap=false; state.map=false; state.reg=d.reg; state.cat=''; state.fx=''; render(); return; }
+  if(d.cat!==undefined){ state.map=false; state.cat=d.cat; state.reg=''; state.q=''; $('#q').value=''; render(); return; }
   if(d.open!==undefined){ var u=U[+d.open]; listScroll=$('#body').scrollTop; state.reg=u.rkey; state.jump=u.id; render(); return; }
   if(d.cite!==undefined){ copy(cite(U[+d.cite]),t,'조항 표기를 복사했습니다'); return; }
   if(d.q!==undefined){ state.q=d.q; $('#q').value=d.q; state.reg=''; render(); return; }
   if(d.goreg!==undefined){ listScroll=0; state.reg=d.goreg; state.cat=''; state.fx=''; render(); return; }
+  if(d.map!==undefined){
+    if(!state.map) mapBack={q:state.q,cat:state.cat,kind:state.kind,reg:state.reg,sc:$('#body').scrollTop};
+    fromMap=false; state.map=true; state.reg=''; state.fx=''; render(); return;
+  }
+  if(d.mapx!==undefined){ closeMap(); return; }
+  if(d.mreg!==undefined){
+    fromMap=true; listScroll=0; state.map=false; state.reg=d.mreg; state.fx=''; render(); return;
+  }
   if(d.back!==undefined){
+    if(fromMap){ fromMap=false; state.map=true; state.reg=''; state.fx=''; render(); return; }
     var sc = listScroll; listScroll = 0;
     state.reg=''; state.fx=''; render();
     if(sc) $('#body').scrollTop = sc;
@@ -1872,10 +2002,10 @@ document.addEventListener('click',function(e){
   if(d.full!==undefined){ var v=U[+d.full]; copy(cite(v)+'\n\n'+v.text,t,'조문 본문을 복사했습니다'); return; }
   if(d.kind!==undefined){ state.kind=(state.kind===d.kind?'':d.kind); state.reg=''; render(); return; }
   if(d.old!==undefined){ state.cur=!state.cur; render(); return; }
-  if(d.home!==undefined){ state.q=''; $('#q').value=''; state.cat=''; state.kind=''; state.reg=''; state.fx=''; render(); return; }
+  if(d.home!==undefined){ state.q=''; $('#q').value=''; state.cat=''; state.kind=''; state.reg=''; state.fx=''; state.map=false; fromMap=false; render(); return; }
 });
 $('#q').addEventListener('input',function(e){
-  state.q=e.target.value; state.reg=''; render();
+  state.q=e.target.value; state.reg=''; state.map=false; render();
 });
 /* 찾기 박스는 render 로 다시 그려지므로 위임한다 */
 document.addEventListener('input',function(e){
@@ -1896,8 +2026,10 @@ $('#clr').addEventListener('click',function(){ state.q=''; $('#q').value=''; $('
 document.addEventListener('keydown',function(e){
   var ae=document.activeElement, tg=ae?ae.tagName:'';
   if(e.key==='/' && tg!=='INPUT' && tg!=='TEXTAREA' && !state.reg){ e.preventDefault(); $('#q').focus(); }
-  if(e.key==='Escape'){ state.q=''; $('#q').value=''; state.fx='';
-    state.reg=''; state.cat=''; state.kind=''; render(); }
+  if(e.key==='Escape'){
+    if(state.map){ closeMap(); return; }
+    state.q=''; $('#q').value=''; state.fx='';
+    state.reg=''; state.cat=''; state.kind=''; fromMap=false; render(); }
 });
 document.querySelectorAll('[data-kind]').forEach(function(b){
   b.addEventListener('click',function(){ document.querySelectorAll('[data-kind]').forEach(function(x){x.classList.toggle('on',x.dataset.kind===state.kind&&state.kind!=='');}); });
