@@ -1521,10 +1521,16 @@ function openAsk(){
   }
   el.classList.add('on');
   document.body.classList.add('noscroll');
-  var q=$('#askq');
-  if(!q.value) q.value = state.q || '';
+
+  /* 열 때마다 새로 시작한다. 검색창에 적어 둔 말이 있으면 그걸 출발점으로 */
+  askTouched = false;
+  var sc = el.querySelector('input[name=askscope][value="hit"]');
+  if(sc) sc.checked = true;
+  var q = $('#askq');
+  q.value = state.q || '';
+
   refreshAsk();
-  setTimeout(function(){ q.focus(); }, 30);
+  setTimeout(function(){ q.focus(); q.select(); }, 30);
 }
 function closeAsk(){
   var el=$('#ask'); if(el) el.classList.remove('on');
