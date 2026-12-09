@@ -1763,12 +1763,15 @@ function renderDoc(){
    사규관리규정 제26조의 효력순위(정관·규정·시행세칙·지침)를 가로축으로,
    알리오 공시 분류를 세로축으로 놓고 현행 사규를 한 장에 편다. */
 var MAPKIND = ['정관','규정','시행세칙','지침'];
+/* '~기준'으로 끝나는 사규는 이름만으로 갈리지 않아 사내 현황판을 따른다 */
+var KINDFIX = {'법인카드사용및관리기준':'지침','체육진흥투표권판매인선정기준':'지침'};
 function mapKind(name){
-  var n = String(name||'').replace(/\s+/g,'');
-  if(n.indexOf('정관') === 0) return '정관';
+  var n = String(name||'').replace(/[\s·ㆍ()（）]/g,'');
+  if(KINDFIX[n])               return KINDFIX[n];
+  if(n.indexOf('정관') === 0)  return '정관';
   if(/세칙$/.test(n))          return '시행세칙';
   if(/지침$|강령$/.test(n))    return '지침';
-  return '규정';                       /* ~규정, ~기준 */
+  return '규정';                       /* ~규정, 상임임원 복무에 관한 기준 */
 }
 function renderMap(){
   var cur = REGS.filter(function(r){ return r.cur; });
@@ -1823,7 +1826,8 @@ function renderMap(){
   h.push('</tbody></table></div>');
   h.push('<p class="mapnote">',
     '&middot; 알리오에 공시된 <b>현행 사규</b>만 담았습니다. 과거 개정본은 규정명을 누르면 게시판으로 나옵니다.<br>',
-    '&middot; 분류와 사규 목록은 <b>알리오 공시 분류</b>를 그대로 따르며, <b>매주 금요일</b> 자동으로 맞춰집니다.',
+    '&middot; 분류와 구분은 <b>사내 전자규정집 현황판</b>을 따르고, 사규 목록과 시행일은 ',
+    '<b>매주 금요일</b> 알리오 공시정보와 자동으로 맞춰집니다.',
     '</p>');
   h.push('</div>');
   $('#body').innerHTML=h.join('');
@@ -3078,6 +3082,23 @@ def canonize(base, data):
         x['reg'] = fix(x['reg'])
     for x in data.get('excluded', []):
         x['reg'] = fix(x['reg'])
+
+    # 분류는 manifest 의 '분류폴더' 를 정본으로 삼는다.
+    # 알리오 공시에는 분류 항목이 없어 폴더 이름에 기대고 있었는데,
+    # 사내 전자규정집 현황판과 어긋나는 건이 생겨 manifest 로 바로잡는다.
+    catmap = {}
+    for e in man.get('규정', []):
+        c = (e.get('분류폴더') or '').strip()
+        if c:
+            catmap[norm(e['규정명'])] = c
+    moved = 0
+    for x in data.get('units', []) + data.get('regs', []) + data.get('excluded', []):
+        c = catmap.get(norm(x['reg']))
+        if c and c != x.get('cat'):
+            x['cat'] = c
+            moved += 1
+    if moved:
+        print('  분류 보정 %d건 (manifest 기준)' % moved)
 
     latest = {}
     for u in data.get('units', []):
