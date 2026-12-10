@@ -40,6 +40,7 @@ input{font-family:inherit}
   border-radius:99px;font-size:11.5px;font-weight:700;color:var(--ink-2);letter-spacing:-.02em;white-space:nowrap}
 .mapbtn:hover{border-color:var(--navy);color:var(--navy);background:var(--accent-soft)}
 .mapbtn.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.mhead,.sideclose,.menu-btn{display:none}
 body.dark .mapbtn.on{color:#0f1620}
 .brand .bt:hover h1{color:var(--blue)}
 .brand h1{margin:0;font-size:19.5px;font-weight:800;letter-spacing:-.035em;color:var(--navy)}
@@ -195,8 +196,26 @@ mark{background:var(--mark);color:inherit;padding:0 1px;border-radius:2px}
 /* 모바일 */
 @media (max-width:780px){
   .wrap{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  .side{border-right:0;border-bottom:1px solid var(--line);max-height:170px}
-  .side-foot{display:none}
+  .mhead{display:flex;align-items:center;gap:10px;flex-shrink:0;
+    padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .mhead span{font-size:14.5px;font-weight:800;color:var(--navy);letter-spacing:-.03em}
+  .menu-btn{display:inline-flex;align-items:center;justify-content:center;
+    width:32px;height:30px;border:1px solid var(--line);background:var(--panel);
+    border-radius:7px;color:var(--ink-2);font-size:15px;line-height:1;padding:0}
+  .menu-btn:active{background:var(--line-2)}
+  .wrap{grid-template-rows:minmax(0,1fr)}
+  .side{position:fixed;top:0;bottom:0;left:0;width:286px;max-height:none;z-index:60;
+    border-right:1px solid var(--line);border-bottom:0;
+    transform:translateX(-100%);transition:transform .2s ease;
+    box-shadow:2px 0 16px rgba(10,20,40,.18)}
+  body.side-open .side{transform:none}
+  body.side-open::after{content:'';position:fixed;inset:0;z-index:55;
+    background:rgba(10,20,40,.38)}
+  .sideclose{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+    width:28px;height:28px;margin-top:1px;border:1px solid var(--line);background:var(--panel);
+    border-radius:7px;color:var(--ink-3);font-size:16px;line-height:1;padding:0}
+  .side-foot{display:block;padding-bottom:22px}
+  .qrbox,.qrcap{display:none}
   .brand{padding:11px 15px 9px}
   .brand h1{font-size:16.5px}
   .brand p{font-size:10.5px;margin-top:2px}
@@ -290,11 +309,20 @@ body.dark .askbtn svg{color:#6b4a12}
 .ask-scope input:checked+ :is(i){color:var(--navy)}
 .ask-go{display:flex;gap:8px;flex-wrap:wrap}
 .aibtn{flex:1;min-width:132px;padding:10px 12px;border-radius:7px;border:1px solid var(--navy);
-  background:var(--accent-soft);color:var(--navy);font-size:13px;font-weight:700}
-.aibtn:hover:not([disabled]){background:var(--navy);color:#fff}
+  background:var(--accent-soft);color:var(--navy);font-size:13px;font-weight:700;
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;
+  text-decoration:none;box-sizing:border-box;cursor:pointer;line-height:1.3}
+.aibtn:hover:not([disabled]):not([data-off]){background:var(--navy);color:#fff}
 .aibtn.plain{flex:1 1 100%;border-color:var(--line);background:var(--panel);color:var(--ink-2);font-weight:600}
-.aibtn.plain:hover:not([disabled]){border-color:var(--ink-3);background:var(--line-2);color:var(--ink)}
-.aibtn[disabled]{opacity:.4;cursor:default}
+.aibtn.plain:hover:not([disabled]):not([data-off]){border-color:var(--ink-3);background:var(--line-2);color:var(--ink)}
+.aibtn[disabled],.aibtn[data-off]{opacity:.4;cursor:default}
+.ask-pin{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
+.ask-pin:empty{display:none}
+.pin-l{font-size:11px;color:var(--ink-3);margin-right:2px;letter-spacing:-.02em}
+.pin{display:inline-flex;align-items:center;padding:3px 12px;border-radius:99px;
+  background:var(--accent-soft);border:1px solid var(--navy);color:var(--navy);
+  font-size:12.5px;font-weight:700;letter-spacing:-.02em}
+body.dark .pin{color:var(--sky);border-color:var(--sky)}
 .ask-big{margin:10px 0 0;font-size:12px;color:var(--warn);line-height:1.65}
 .ask-big:empty{display:none}
 .ask-big b{color:var(--warn);font-weight:800}
@@ -566,10 +594,104 @@ body.dark .tag.cur{color:#0f1620}
   .rb-s{font-size:10px}
   .rbox-b{max-height:360px;padding:0 12px}
 }
+
+/* ══════════════════════════════════════════════════════════════
+   개선의견 접수 — 카드형 게시판
+   ══════════════════════════════════════════════════════════════ */
+.talkbtn{display:block;width:100%;margin:10px 0 2px;padding:9px 11px;border:1px solid var(--line);
+  border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:13.5px;
+  text-align:left;cursor:pointer;line-height:1.4}
+.talkbtn:hover{background:var(--accent-soft);border-color:var(--navy)}
+.talkbtn.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.talkbtn b{font-weight:700;letter-spacing:-.02em}
+.talkbtn span{display:block;font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.talkbtn.on span{color:#cdd8e8}
+
+/* 카드 묶음 */
+.tkwrap{border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
+.tkc{border-bottom:1px solid var(--line-2);padding:14px 16px 13px}
+.tkc:last-child{border-bottom:0}
+.tkc-h{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.tkc-n{font-size:13.5px;font-weight:700;color:var(--ink);letter-spacing:-.02em}
+.tkc-d{font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.tkc-h .sp{flex:1 1 auto}
+.tkc-s{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid;
+  white-space:nowrap;letter-spacing:-.01em}
+.s0{background:#f1f5f9;border-color:#dde5ee;color:#55657a}
+.s1{background:#eef3fa;border-color:#c6d8ef;color:#28467C}
+.s2{background:#eaf6ee;border-color:#bfe2cb;color:#1e6b3a}
+.s3{background:#f6f2ee;border-color:#e4d7c8;color:#7a5a32}
+body.dark .s0{background:#2a323c;border-color:#3b4653;color:#9fb0c0}
+body.dark .s1{background:#22314a;border-color:#38506f;color:#9dc0ea}
+body.dark .s2{background:#1f3a29;border-color:#2f5b40;color:#8fd6a9}
+body.dark .s3{background:#3a3228;border-color:#54483a;color:#d9bb93}
+.tkc-b{margin:8px 0 0;font-size:14.5px;line-height:1.72;white-space:pre-wrap;word-break:break-word;
+  color:var(--ink)}
+.tkc-x{margin-top:11px;padding:10px 13px 11px;border-left:3px solid var(--sky);
+  background:var(--accent-soft);border-radius:0 7px 7px 0}
+body.dark .tkc-x{background:#222c38}
+.tkc-x + .tkc-x{margin-top:7px}
+.tka-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:12px}
+.tka-h b{color:var(--navy);font-weight:800;letter-spacing:-.02em}
+body.dark .tka-h b{color:#9dc0ea}
+.tka-h i{font-style:normal;color:var(--ink-3);font-variant-numeric:tabular-nums;font-size:11.5px}
+.tka-b{margin:5px 0 0;font-size:14px;line-height:1.7;white-space:pre-wrap;word-break:break-word;
+  color:var(--ink-2)}
+.tkc-f{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:11px;padding-top:10px;
+  border-top:1px dashed var(--line)}
+.tkc-f .lb{font-size:11.5px;color:var(--ink-3);margin-right:1px}
+.tkc-f .sp{flex:1 1 auto}
+.tkst{font-size:11.5px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);
+  background:var(--panel);color:var(--ink-3);cursor:pointer;line-height:1.5}
+.tkst:hover{border-color:var(--navy);color:var(--navy)}
+.tkst.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+.tkre{font-size:12px;padding:4px 12px;border-radius:7px;border:1px solid var(--navy);
+  background:var(--panel);color:var(--navy);font-weight:700;cursor:pointer}
+.tkre:hover{background:var(--accent-soft)}
+
+.tkempty{text-align:center;color:var(--ink-3);font-size:13.5px;padding:48px 14px;line-height:1.8}
+.tkempty b{display:block;color:var(--ink-2);font-size:14.5px;margin-bottom:6px}
+
+/* 쓰는 칸 */
+.tkform{margin-top:14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);
+  padding:13px 16px 14px}
+.tkform .tkrt{font-size:12.5px;color:var(--ink-3);margin:0 0 10px}
+.tkform .tkrt b{color:var(--ink)}
+.tkf1{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.tkf1 input{flex:0 0 200px;max-width:100%;padding:7px 10px;border:1px solid var(--line);
+  border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:13.5px}
+.tkf1 input:focus{outline:none;border-color:var(--blue)}
+.tkf1 label{font-size:12.5px;color:var(--ink-3)}
+.tkf1 .hint{font-size:12px;color:var(--ink-3)}
+.tkta{width:100%;box-sizing:border-box;min-height:78px;resize:vertical;padding:9px 11px;
+  border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);
+  font:inherit;font-size:14px;line-height:1.7}
+.tkta:focus{outline:none;border-color:var(--blue)}
+.tkbar{display:flex;gap:8px;align-items:center;margin-top:9px;flex-wrap:wrap}
+.tkbar .sp{flex:1 1 auto}
+.tksend{padding:8px 18px;border:1px solid var(--navy);border-radius:7px;background:var(--navy);
+  color:#fff;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+.tksend:disabled{opacity:.5;cursor:default}
+.tkcan{padding:8px 13px;border:1px solid var(--line);border-radius:7px;background:var(--panel);
+  color:var(--ink-2);font:inherit;font-size:13.5px;cursor:pointer}
+.tkmod{padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--panel);
+  color:var(--ink-3);font:inherit;font-size:12px;cursor:pointer}
+.tkmod.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+/* 카드 안에서 답변을 쓰는 칸 */
+.tkrf{margin-top:10px;padding-top:11px;border-top:1px dashed var(--line)}
+@media (max-width:780px){
+  .tkc{padding:12px 13px 11px}
+  .tkf1 input{flex:1 1 150px}
+  .tkf1 .hint{flex:1 1 100%}
+}
 </style>
 </head>
 <body>
 <div class="flag"><i></i><i></i><i></i><i></i></div>
+<div class="mhead">
+  <button class="menu-btn" data-side="1" aria-label="규정 목록 열기">&#9776;</button>
+  <span>전자규정집</span>
+</div>
 <div class="wrap">
   <aside class="side" id="sidewrap">
     <div class="brand">
@@ -578,6 +700,7 @@ body.dark .tag.cur{color:#0f1620}
         <p>한국스포츠레저(주) 내부규정</p>
       </button>
       <button class="mapbtn" data-map="1" id="mapbtn" title="사규 현황판 — 분류와 구분으로 한눈에 보기">현황판</button>
+      <button class="sideclose" data-side="1" title="목록 닫기" aria-label="목록 닫기">&times;</button>
     </div>
     <div class="side-scroll" id="side"></div>
     <div class="side-foot">
@@ -714,7 +837,7 @@ function goLink(reg,label){
 
 var $=function(s){return document.querySelector(s);};
 var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
-var state={q:'',cat:'',kind:'',reg:'',cur:true,sort:'date',fx:'',map:false};
+var state={q:'',cat:'',kind:'',reg:'',cur:true,sort:'date',fx:'',map:false,talk:false};
 
 /* 규정명 → 그 규정의 현행 rkey */
 var regIndex={};
@@ -945,8 +1068,9 @@ function render(){
   syncChips();
   renderSide();
   /* 세부 조문 페이지와 현황판에서는 위 검색창을 쓰지 않는다 */
-  document.body.classList.toggle('docview', !!state.reg || state.map);
+  document.body.classList.toggle('docview', !!state.reg || state.map || state.talk);
   var mb=$('#mapbtn'); if(mb) mb.classList.toggle('on', !!state.map);
+  if(state.talk){ renderTalk(); return; }
   if(state.map){ renderMap(); return; }
   if(state.reg){ renderDoc(); return; }
   var r=search();
@@ -1073,9 +1197,10 @@ function renderHome(){
   var nArt=U.filter(function(u){return u.kind==='조문'&&u.cur;}).length;
   $('#body').innerHTML='<div class="inner">'+
     '<div class="note">'+
-      '<b>&#128680; 인용하기 전에 확인하세요.</b>'+
+      '<b>&#128680; 사용하기 전에 확인하세요.</b>'+
       '<p>이 페이지는 한글 원본을 자동 변환하였으며 키워드 중심으로 규정을 검색할 때 사용하는 검색용 사본입니다.</p>'+
-      '<p>결재·보고·감사 대응에 인용할 조문은 최종적으로 원본 한글 파일에서 확인하시기 바랍니다.</p>'+
+      '<p>두 단어 이상 검색하시면 더 정확히 검색하실 수 있습니다.</p>'+
+      '<p>결재·보고·감사 대응에 인용할 조문은 최종적으로 <b>알리오 링크의 원본 파일</b>에서 확인하시기 바랍니다.</p>'+
       '<p>사규 목록은 매주 금요일 업데이트 됩니다.</p>'+
     '</div>'+
     '<h2 class="home-h">사규 조문 검색</h2>'+
@@ -1254,9 +1379,27 @@ function closeMap(){
 
 /* ───── 세부 조문 페이지의 찾기 (Ctrl+F 처럼) ───── */
 var HOME_SVG='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.6 12 3.2l9 7.4"/><path d="M5.4 9.4V20.3h13.2V9.4"/><path d="M9.8 20.3v-5.4h4.4v5.4"/></svg>';
+/* 휴대폰에서는 규정 목록을 왼쪽 서랍으로 연다. 넓은 화면은 늘 펼쳐 둔다. */
+function isNarrow(){ return window.innerWidth <= 780; }
+function setSide(v){ document.body.classList.toggle('side-open', !!v); }
+
 var listScroll=0;          /* 목록에서 조문으로 들어가기 직전의 스크롤 위치 */
 var fromMap=false;         /* 현황판에서 들어왔는지 */
 var mapBack=null;          /* 현황판을 열기 직전 화면 */
+var talkBack=null;         /* 의견 창구를 열기 직전 화면 */
+
+/* 창구를 닫고 보던 화면으로 돌아간다 */
+function closeTalk(){
+  var b = talkBack; talkBack = null;
+  state.talk = false; state.fx = '';
+  talk.reply = ''; talk.rtx = '';
+  if(b){
+    state.q = b.q; $('#q').value = b.q;
+    state.cat = b.cat; state.kind = b.kind; state.reg = b.reg; state.map = !!b.map;
+  }
+  render();
+  if(b && b.sc) $('#body').scrollTop = b.sc;
+}
 var FX={q:'',hits:[],i:-1};
 function fxReset(){ FX.q=''; FX.hits=[]; FX.i=-1; fxNum(); }
 function fxNum(){
@@ -1317,6 +1460,222 @@ function fxStep(d){
   fxMark(true); fxNum();
 }
 
+/* ══════════════════════════════════════════════════════════════════
+   개선의견 접수  —  카드형 게시판
+
+   창구 주소(TALK_URL)가 비어 있으면 '연습 모드'로 돈다.
+   연습 모드에서는 남긴 글이 그 사람 기기에만 쌓이고 담당자에게 가지 않는다.
+   실제로 의견을 모으려면 구글 앱스스크립트 웹앱 주소를 아래에 넣는다.
+   ══════════════════════════════════════════════════════════════════ */
+var TALK_URL = '';
+
+var TK_ST = ['접수','검토 중','반영 완료','미반영'];
+var talk = { items:null, loading:false, err:'', reply:'', nm:'', tx:'', rtx:'', busy:false };
+
+function tkAdmin(){ try{ return localStorage.getItem('사규검색.담당자')==='1'; }catch(e){ return false; } }
+function tkSetAdmin(v){ try{ localStorage.setItem('사규검색.담당자', v?'1':'0'); }catch(e){} }
+function tkMyName(){ try{ return localStorage.getItem('사규검색.이름')||''; }catch(e){ return ''; } }
+function tkSaveName(n){ try{ localStorage.setItem('사규검색.이름', n||''); }catch(e){} }
+
+function tkLocal(){ try{ return JSON.parse(localStorage.getItem('사규검색.의견')||'[]'); }catch(e){ return []; } }
+function tkPutLocal(a){ try{ localStorage.setItem('사규검색.의견', JSON.stringify(a)); }catch(e){} }
+
+/* 받아오기. 주소가 있으면 JSONP 로 가져온다(브라우저 교차출처 제한을 타지 않는다) */
+function tkLoad(){
+  if(talk.loading) return;
+  if(!TALK_URL){ talk.items = tkLocal(); return; }
+  talk.loading = true; talk.err = '';
+  var fn = 'tkcb' + Date.now().toString(36);
+  var s = document.createElement('script');
+  var tm = setTimeout(function(){ done('접수함에 연결하지 못했습니다. 잠시 뒤 다시 열어 보세요.'); }, 9000);
+  function done(err, items){
+    clearTimeout(tm);
+    try{ delete window[fn]; }catch(e){ window[fn] = undefined; }
+    if(s.parentNode) s.parentNode.removeChild(s);
+    talk.loading = false; talk.err = err || '';
+    if(items) talk.items = items;
+    if(state.talk) renderTalk();
+  }
+  window[fn] = function(d){ done('', (d && d.items) || []); };
+  s.onerror = function(){ done('접수함에 연결하지 못했습니다. 잠시 뒤 다시 열어 보세요.'); };
+  s.src = TALK_URL + (TALK_URL.indexOf('?') < 0 ? '?' : '&') + 'cb=' + fn + '&t=' + Date.now();
+  document.body.appendChild(s);
+}
+
+/* 보내기. act 가 'state' 면 처리상태만 바꾼다 */
+function tkSave(o, after){
+  if(!TALK_URL){
+    var a = tkLocal();
+    if(o.act === 'state'){
+      for(var i=0;i<a.length;i++) if(a[i].id === o.id) a[i].st = o.st;
+    }else{
+      o.id = 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
+      o.at = new Date().toISOString();
+      if(!o.to) o.st = TK_ST[0];
+      a.push(o);
+    }
+    tkPutLocal(a); talk.items = a; after(true); return;
+  }
+  talk.busy = true; renderTalk();
+  fetch(TALK_URL, { method:'POST', body: JSON.stringify(o) })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      talk.busy = false;
+      if(d && d.ok){ if(d.items) talk.items = d.items; after(true); }
+      else after(false);
+    })
+    .catch(function(){ talk.busy = false; after(false); });
+}
+
+/* 2026-12-09 13:57 */
+function tkWhen(s){
+  var d = new Date(s); if(isNaN(d.getTime())) return '';
+  function z(n){ return ('0'+n).slice(-2); }
+  return d.getFullYear() + '-' + z(d.getMonth()+1) + '-' + z(d.getDate()) +
+         ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
+}
+function tkStIdx(v){ var i = TK_ST.indexOf(v); return i < 0 ? 0 : i; }
+
+/* 접수 건을 최신순으로, 답변은 그 건 안에 시간순으로 */
+function tkCards(items){
+  var top = [], kid = {};
+  items.forEach(function(x){
+    if(x.to){ (kid[x.to] = kid[x.to] || []).push(x); } else top.push(x);
+  });
+  function at(x){ return new Date(x.at||0).getTime() || 0; }
+  top.sort(function(a,b){ return at(b) - at(a); });
+  var seen = {}; top.forEach(function(p){ seen[p.id] = 1; });
+  /* 원글이 사라진 답변도 한 건으로 세워 빠뜨리지 않는다 */
+  items.forEach(function(x){ if(x.to && !seen[x.to] && !seen[x.id]){ seen[x.id]=1; top.push(x); } });
+  return top.map(function(p){
+    var re = (kid[p.id] || []).sort(function(a,b){ return at(a) - at(b); });
+    return { it:p, re:re };
+  });
+}
+
+function renderTalk(){
+  var admin = tkAdmin();
+  var items = talk.items || [];
+  var cards = tkCards(items);
+  var done = items.filter(function(x){ return !x.to && tkStIdx(x.st) === 2; }).length;
+
+  var h = ['<div class="inner">'];
+
+  h.push('<div class="dhead">',
+    '<button class="iconbtn dh-home" data-home="1" title="처음으로" aria-label="처음으로">', HOME_SVG, '</button>',
+    '<div class="dh-t"><h2>개선의견 접수</h2>',
+    '<div class="m"><span class="m-t">접수 ', cards.length, '건 · 반영 완료 ', done, '건</span>',
+    '<button class="backbtn" data-tkx="1" title="접수함을 닫고 보던 화면으로 돌아갑니다">&times;&nbsp;닫기</button>',
+    '</div></div></div>');
+
+  if(!TALK_URL){
+    h.push('<div class="note"><b>&#9888;&#65039; 연습 모드입니다.</b>',
+      '<p>지금은 남긴 글이 <u>이 기기에만</u> 저장되고 담당자에게 전달되지 않습니다.</p>',
+      '<p>접수함 주소를 연결하면 모든 의견이 한곳에 모이고 답변도 모두에게 보입니다.</p></div>');
+  }
+  if(talk.err){
+    h.push('<div class="note" style="background:#fdf2f2;border-color:#f0c9c9;border-left-color:#b91c1c;color:#7f1d1d">',
+      esc(talk.err), '</div>');
+  }
+
+  h.push('<div class="tkwrap">');
+  if(talk.loading && !items.length){
+    h.push('<div class="tkempty">접수함을 불러오고 있습니다…</div>');
+  }else if(!cards.length){
+    h.push('<div class="tkempty"><b>접수된 개선의견이 없습니다.</b>',
+      '찾기 어려웠던 규정, 틀린 조문, 있으면 좋겠는 기능을<br>아래에 남겨 주시면 담당자가 확인 후 답변합니다.</div>');
+  }else{
+    cards.forEach(function(c){
+      var x = c.it, si = tkStIdx(x.st);
+      h.push('<div class="tkc">',
+        '<div class="tkc-h">',
+          '<span class="tkc-n">', esc(x.name || '익명'), '</span>',
+          '<span class="tkc-d">', esc(tkWhen(x.at)), '</span>',
+          '<span class="sp"></span>',
+          '<span class="tkc-s s', si, '">', esc(TK_ST[si]), '</span>',
+        '</div>',
+        '<p class="tkc-b">', esc(String(x.text || '')), '</p>');
+
+      c.re.forEach(function(r){
+        h.push('<div class="tkc-x"><div class="tka-h"><b>답변</b>',
+          '<span>', esc(r.name || '담당자'), '</span>',
+          '<i>', esc(tkWhen(r.at)), '</i></div>',
+          '<p class="tka-b">', esc(String(r.text || '')), '</p></div>');
+      });
+
+      if(admin && talk.reply === x.id){
+        h.push('<div class="tkrf">',
+          '<textarea class="tkta" id="tkrta" placeholder="답변 내용을 적어 주세요.">', esc(talk.rtx), '</textarea>',
+          '<div class="tkbar"><span class="sp"></span>',
+          '<button class="tkcan" data-tkcan="1">취소</button>',
+          '<button class="tksend" data-tksend="re"', (talk.busy ? ' disabled' : ''), '>답변 등록</button>',
+          '</div></div>');
+      }else if(admin){
+        h.push('<div class="tkc-f"><span class="lb">처리상태</span>');
+        TK_ST.forEach(function(v, i){
+          h.push('<button class="tkst', (i === si ? ' on' : ''), '" data-tkst="', esc(x.id), '" data-v="', i, '">',
+            esc(v), '</button>');
+        });
+        h.push('<span class="sp"></span>',
+          '<button class="tkre" data-tkre="', esc(x.id), '">답변 달기</button></div>');
+      }
+      h.push('</div>');
+    });
+  }
+  h.push('</div>');
+
+  h.push('<div class="tkform">',
+    '<p class="tkrt">', (admin
+      ? '<b>담당자로 등록합니다.</b> 처리상태를 함께 정해 주시면 접수자가 진행 상황을 알 수 있습니다.'
+      : '<b>소속과 이름, 개선의견을 남겨 주세요.</b> 담당자가 확인 후 이 화면에 답변을 올립니다.'), '</p>',
+    '<div class="tkf1"><label for="tknm">소속·이름</label>',
+    '<input id="tknm" maxlength="20" placeholder="예) ESG성과팀 김해인" value="', esc(talk.nm), '">',
+    '<span class="hint">답변을 드릴 때 필요합니다.</span></div>',
+    '<textarea class="tkta" id="tktx" maxlength="1000" placeholder="찾기 어려웠던 규정, 틀린 조문, 있으면 좋겠는 기능을 적어 주세요.">',
+      esc(talk.tx), '</textarea>',
+    '<div class="tkbar">',
+      '<button class="tkmod', (admin ? ' on' : ''), '" data-tkmod="1" title="담당자가 답변하고 처리상태를 정할 때 켭니다">',
+        (admin ? '담당자 모드 켜짐' : '담당자 모드'), '</button>',
+      '<span class="sp"></span>',
+      '<button class="tksend" data-tksend="new"', (talk.busy ? ' disabled' : ''), '>',
+        (talk.busy ? '등록 중…' : '등록'), '</button>',
+    '</div></div>');
+
+  h.push('</div>');
+  $('#body').innerHTML = h.join('');
+}
+
+function tkSend(which){
+  var admin = tkAdmin();
+  if(which === 're'){
+    var rt = String(talk.rtx || '').trim();
+    if(!rt){ toast('답변 내용을 적어 주세요'); return; }
+    tkSave({ name: (talk.nm || tkMyName() || '담당자').trim(), role:'담당자', to: talk.reply, text: rt },
+      function(ok){
+        if(!ok){ toast('답변을 등록하지 못했습니다'); renderTalk(); return; }
+        talk.rtx = ''; talk.reply = ''; renderTalk(); toast('답변을 등록했습니다');
+      });
+    return;
+  }
+  var nm = String(talk.nm || '').trim(), tx = String(talk.tx || '').trim();
+  if(!nm){ toast('소속과 이름을 적어 주세요'); var e1 = $('#tknm'); if(e1) e1.focus(); return; }
+  if(!tx){ toast('개선의견을 적어 주세요'); var e2 = $('#tktx'); if(e2) e2.focus(); return; }
+  tkSaveName(nm);
+  tkSave({ name: nm, role: (admin ? '담당자' : '직원'), to:'', text: tx }, function(ok){
+    if(!ok){ toast('등록하지 못했습니다'); renderTalk(); return; }
+    talk.tx = ''; renderTalk();
+    toast(TALK_URL ? '접수했습니다. 확인 후 답변드리겠습니다' : '등록했습니다(연습 모드 · 이 기기에만 저장)');
+  });
+}
+
+function tkState(id, i){
+  var v = TK_ST[+i] || TK_ST[0];
+  tkSave({ act:'state', id:id, st:v }, function(ok){
+    if(!ok){ toast('처리상태를 바꾸지 못했습니다'); renderTalk(); return; }
+    renderTalk(); toast('처리상태를 ' + v + '(으)로 바꿨습니다');
+  });
+}
+
 function renderSide(){
   /* 왼쪽 목록에는 현행만 둔다. 과거본은 규정을 열면 게시판에 나온다 */
   var openReg='';
@@ -1334,6 +1693,10 @@ function renderSide(){
     });
     h.push('</ul></div>');
   });
+  h.push('<button class="talkbtn',(state.talk?' on':''),'" data-talk="1">',
+    '<b>개선의견 접수</b>',
+    '<span>찾기 어려운 규정·틀린 조문·바라는 기능을 남겨 주세요</span>',
+    '</button>');
   $('#side').innerHTML=h.join('');
 }
 
@@ -1840,6 +2203,12 @@ function buildPrompt(question, units, withTitles){
   return p.join('\n');
 }
 
+/* 검색창에서 가져온 낱말은 고정으로 두고, 질문칸은 자연어 전용으로 쓴다.
+   한 칸에 섞어 쓰면 '나는', '유리' 같은 말이 검색어로 끌려 들어간다. */
+var askPin = [];
+function askSearchQ(){ return askPin.length ? askPin.join(' ') : $('#askq').value.trim(); }
+function askAskQ(){ var t = $('#askq').value.trim(); return t || askPin.join(' '); }
+
 var AIS = [
   ['ChatGPT', 'https://chatgpt.com/'],
   ['Claude',  'https://claude.ai/new'],
@@ -1856,7 +2225,8 @@ function openAsk(){
         '<span class="dlg-sp"></span>'+
         '<button class="dlg-x" title="닫기" aria-label="닫기">&times;</button></div>'+
       '<div class="ask-body">'+
-        '<label class="ask-l" for="askq">무엇이 궁금하신가요? 평소 말로 쓰셔도 됩니다.</label>'+
+        '<label class="ask-l" for="askq">무엇이 궁금하신가요? 평소 말투로 입력하셔도 됩니다.</label>'+
+        '<div class="ask-pin" id="askpin"></div>'+
         '<textarea id="askq" rows="3" placeholder="예) 경조사 휴가 며칠 쓸 수 있나요?"></textarea>'+
         '<div class="ask-meta" id="askmeta"></div>'+
         '<p class="ask-note">페이지가 <b>질문과 조문을 클립보드에 복사</b>하고 AI 창을 엽니다. '+
@@ -1878,8 +2248,12 @@ function openAsk(){
       r.addEventListener('change', function(){ askTouched = true; refreshAsk(); });
     });
     $('#askgo').addEventListener('click', function(e){
-      var b=e.target.closest('button[data-ai]'); if(!b) return;
-      sendAsk(b.dataset.ai, b);
+      var b=e.target.closest('[data-ai]'); if(!b) return;
+      if(b.dataset.off){ e.preventDefault(); return; }
+      var link = (b.tagName === 'A');
+      var go = sendAsk(b.dataset.ai, b, link);
+      /* 링크는 브라우저가 알아서 연다. 막아야 할 때만 막는다 */
+      if(!link || go === false) e.preventDefault();
     });
   }
   el.classList.add('on');
@@ -1889,8 +2263,15 @@ function openAsk(){
   askTouched = false;
   var sc = el.querySelector('input[name=askscope][value="hit"]');
   if(sc) sc.checked = true;
+  askPin = String(state.q || '').split(/\s+/).filter(function(w){ return w; });
+  $('#askpin').innerHTML = askPin.length
+    ? '<span class="pin-l">검색어</span>' +
+      askPin.map(function(w){ return '<span class="pin">' + esc(w) + '</span>'; }).join('')
+    : '';
   var q = $('#askq');
-  q.value = state.q || '';
+  q.value = '';
+  q.placeholder = askPin.length ? '관련 질문을 입력해 주세요.'
+                                : '예) 경조사 휴가 며칠 쓸 수 있나요?';
 
   refreshAsk();
   setTimeout(function(){ q.focus(); q.select(); }, 30);
@@ -1913,7 +2294,8 @@ function askPack(q){
   return {hits: hits, titles:false, kind:'hit', found:hits.length};
 }
 function refreshAsk(){
-  var q = $('#askq').value.trim();
+  var q  = askSearchQ();          /* 조문을 고르는 말 */
+  var aq = askAskQ();             /* AI 에게 보낼 질문 */
   var hits = q ? askHits(q, 14) : [];
 
   /* 걸리는 조문이 없으면 본문 전체로 자동 전환 — 사람이 손대기 전까지만 */
@@ -1924,10 +2306,10 @@ function refreshAsk(){
   }
 
   var pack = askPack(q);
-  var size = q ? buildPrompt(q, pack.hits, pack.titles).length : 0;
+  var size = aq ? buildPrompt(aq, pack.hits, pack.titles).length : 0;
   var terms = askUsedTerms(q);
 
-  $('#askmeta').innerHTML = !q
+  $('#askmeta').innerHTML = !aq
     ? '<span class="dim">질문을 적으면 보낼 자료를 고릅니다.</span>'
     : ((terms.length ? '찾은 낱말 <b>' + terms.map(esc).join('</b> · <b>') + '</b> — ' : '') +
        '조문 <b>' + hits.length + '개</b>' +
@@ -1940,11 +2322,13 @@ function refreshAsk(){
 
   var big = size > 60000;
   $('#askgo').innerHTML = AIS.map(function(a){
-    return '<button class="aibtn" data-ai="'+a[0]+'"'+(q?'':' disabled')+'>'+a[0]+'에서 열기</button>';
+    /* window.open 으로 열면 휴대폰이 앱으로 넘기지 않는다. 진짜 링크여야 한다 */
+    return '<a class="aibtn" href="'+a[1]+'" target="_blank" rel="noopener"'+
+           ' data-ai="'+a[0]+'"'+(aq?'':' data-off="1"')+'>'+a[0]+'에서 열기</a>';
   }).join('') +
-    '<button class="aibtn plain" data-ai="파일"'+(q?'':' disabled')+'>' +
+    '<button class="aibtn plain" data-ai="파일"'+(aq?'':' disabled')+'>' +
       (big ? '파일로 내려받기 (권장)' : '파일로 내려받기') + '</button>' +
-    '<button class="aibtn plain" data-ai="복사"'+(q?'':' disabled')+'>프롬프트만 복사</button>';
+    '<button class="aibtn plain" data-ai="복사"'+(aq?'':' disabled')+'>프롬프트만 복사</button>';
   var warn = $('#askbig');
   if(warn) warn.innerHTML = big
     ? '꾸러미가 큽니다. <b>파일을 AI 창에 끌어다 놓고, 이어서 Ctrl+V 로 질문을 붙여넣으세요.</b> ' +
@@ -2002,18 +2386,19 @@ function dlPrompt(text, clip){
   }catch(e){ return false; }
 }
 
-function sendAsk(which, btn){
-  var q = $('#askq').value.trim();
-  if(!q){ toast('질문을 적어 주세요'); return; }
+function sendAsk(which, btn, fromLink){
+  var q  = askSearchQ();
+  var aq = askAskQ();
+  if(!aq){ toast('질문을 적어 주세요'); return false; }
   var pack = askPack(q);
-  var text = buildPrompt(q, pack.hits, pack.titles);
+  var text = buildPrompt(aq, pack.hits, pack.titles);
   var big = text.length > 60000;
 
   if(which === '파일'){
-    var okf = dlPrompt(text, askLine(q));
+    var okf = dlPrompt(text, askLine(aq));
     toast(okf ? '파일을 내려받고 질문을 복사했습니다. 파일을 끌어다 놓고 Ctrl+V 하세요'
               : '내려받기가 막혀 질문만 복사했습니다');
-    return;
+    return false;
   }
 
   /* 복사를 먼저 — 새 탭이 뜨면 클립보드 권한을 잃는 브라우저가 있다 */
@@ -2022,15 +2407,18 @@ function sendAsk(which, btn){
   if(which === '복사'){
     toast(ok ? '복사했습니다. AI 창에 붙여넣으세요' : '복사에 실패했습니다');
     if(btn){ var t=btn.textContent; btn.textContent='복사됨'; setTimeout(function(){btn.textContent=t;},1200); }
-    return;
+    return false;
   }
-  if(big){ dlPrompt(text, askLine(q)); }   /* 붙여넣기가 잘리므로 파일 + 짧은 질문 */
+  if(big){ dlPrompt(text, askLine(aq)); }   /* 붙여넣기가 잘리므로 파일 + 짧은 질문 */
   else { ok = copyText(text); }
-  var url='';
-  for(var i=0;i<AIS.length;i++) if(AIS[i][0]===which) url=AIS[i][1];
-  window.open(url, '_blank', 'noopener');
+  if(!fromLink){                      /* 링크가 아닌 경로(옛 브라우저 등)에서만 직접 연다 */
+    var url='';
+    for(var i=0;i<AIS.length;i++) if(AIS[i][0]===which) url=AIS[i][1];
+    window.open(url, '_blank', 'noopener');
+  }
   toast(big ? '파일을 내려받고 질문을 복사했습니다. 파일을 끌어다 놓고 Ctrl+V 하세요'
             : (ok ? '복사했습니다. 열린 창에 Ctrl+V 하세요' : '복사 실패 — 파일로 내려받기를 눌러 보세요'));
+  return true;
 }
 
 /* ───── 이벤트 ───── */
@@ -2057,18 +2445,38 @@ document.addEventListener('click',function(e){
   var d=t.dataset;
   if(d.goreg!==undefined) e.preventDefault();
   if(d.tog!==undefined){ t.parentNode.classList.toggle('open'); return; }
-  if(d.reg!==undefined){ listScroll=0; fromMap=false; state.map=false; state.reg=d.reg; state.cat=''; state.fx=''; render(); return; }
-  if(d.cat!==undefined){ state.map=false; state.cat=d.cat; state.reg=''; state.q=''; $('#q').value=''; render(); return; }
+  if(d.reg!==undefined){ listScroll=0; fromMap=false; state.map=false; state.talk=false; state.reg=d.reg; state.cat=''; state.fx=''; setSide(false); render(); return; }
+  if(d.cat!==undefined){ state.map=false; state.talk=false; state.cat=d.cat; state.reg=''; state.q=''; $('#q').value=''; render(); return; }
   if(d.sreg!==undefined){ listScroll=$('#body').scrollTop; fromMap=false; state.map=false; state.reg=d.sreg; state.fx=''; render(); return; }
   if(d.open!==undefined){ var u=U[+d.open]; listScroll=$('#body').scrollTop; state.reg=u.rkey; state.jump=u.id; render(); return; }
   if(d.cite!==undefined){ copy(cite(U[+d.cite]),t,'조항 표기를 복사했습니다'); return; }
   if(d.q!==undefined){ state.q=d.q; $('#q').value=d.q; state.reg=''; render(); return; }
   if(d.goreg!==undefined){ listScroll=0; state.reg=d.goreg; state.cat=''; state.fx=''; render(); return; }
+  if(d.side!==undefined){ setSide(!document.body.classList.contains('side-open')); return; }
   if(d.map!==undefined){
+    state.talk=false;
     if(!state.map) mapBack={q:state.q,cat:state.cat,kind:state.kind,reg:state.reg,sc:$('#body').scrollTop};
-    fromMap=false; state.map=true; state.reg=''; state.fx=''; render(); return;
+    fromMap=false; state.map=true; state.reg=''; state.fx=''; setSide(false); render(); return;
   }
   if(d.mapx!==undefined){ closeMap(); return; }
+  if(d.talk!==undefined){
+    if(!state.talk){
+      talkBack={q:state.q,cat:state.cat,kind:state.kind,reg:state.reg,map:state.map,sc:$('#body').scrollTop};
+      talk.nm = talk.nm || tkMyName();
+      talk.reply=''; talk.rtx=''; talk.err='';
+      state.talk=true; state.map=false; state.reg=''; state.fx=''; setSide(false);
+      render(); tkLoad(); return;
+    }
+    closeTalk(); return;
+  }
+  if(d.tkx!==undefined){ closeTalk(); return; }
+  if(d.tkre!==undefined){ talk.reply=d.tkre; talk.rtx=''; renderTalk();
+    var rt=$('#tkrta'); if(rt) rt.focus(); return; }
+  if(d.tkst!==undefined){ tkState(d.tkst, d.v); return; }
+  if(d.tkcan!==undefined){ talk.reply=''; talk.rtx=''; renderTalk(); return; }
+  if(d.tksend!==undefined){ tkSend(d.tksend); return; }
+  if(d.tkmod!==undefined){ tkSetAdmin(!tkAdmin()); talk.reply=''; renderTalk();
+    toast(tkAdmin()?'담당자 모드를 켰습니다 — 답변과 처리상태를 정할 수 있습니다':'담당자 모드를 껐습니다'); return; }
   if(d.mreg!==undefined){
     fromMap=true; listScroll=0; state.map=false; state.reg=d.mreg; state.fx=''; render(); return;
   }
@@ -2090,14 +2498,17 @@ document.addEventListener('click',function(e){
   if(d.full!==undefined){ var v=U[+d.full]; copy(cite(v)+'\n\n'+v.text,t,'조문 본문을 복사했습니다'); return; }
   if(d.kind!==undefined){ state.kind=(state.kind===d.kind?'':d.kind); state.reg=''; render(); return; }
   if(d.old!==undefined){ state.cur=!state.cur; render(); return; }
-  if(d.home!==undefined){ state.q=''; $('#q').value=''; state.cat=''; state.kind=''; state.reg=''; state.fx=''; state.map=false; fromMap=false; render(); return; }
+  if(d.home!==undefined){ state.q=''; $('#q').value=''; state.cat=''; state.kind=''; state.reg=''; state.fx=''; state.map=false; state.talk=false; fromMap=false; setSide(false); render(); return; }
 });
 $('#q').addEventListener('input',function(e){
-  state.q=e.target.value; state.reg=''; state.map=false; render();
+  state.q=e.target.value; state.reg=''; state.map=false; state.talk=false; render();
 });
 /* 찾기 박스는 render 로 다시 그려지므로 위임한다 */
 document.addEventListener('input',function(e){
-  if(e.target && e.target.id==='fxq'){ state.fx=e.target.value; fxRun(state.fx); }
+  if(e.target && e.target.id==='fxq'){ state.fx=e.target.value; fxRun(state.fx); return; }
+  if(e.target && e.target.id==='tknm'){ talk.nm=e.target.value; return; }
+  if(e.target && e.target.id==='tktx'){ talk.tx=e.target.value; return; }
+  if(e.target && e.target.id==='tkrta'){ talk.rtx=e.target.value; return; }
 });
 document.addEventListener('keydown',function(e){
   if(!e.target || e.target.id!=='fxq') return;
@@ -2111,10 +2522,17 @@ document.addEventListener('keydown',function(e){
   e.preventDefault(); fq.focus(); fq.select();
 }, true);
 $('#clr').addEventListener('click',function(){ state.q=''; $('#q').value=''; $('#q').focus(); state.reg=''; render(); });
+document.addEventListener('click', function(e){
+  if(!isNarrow() || !document.body.classList.contains('side-open')) return;
+  if(e.target.closest('.side') || e.target.closest('[data-side]')) return;
+  setSide(false);
+}, true);
 document.addEventListener('keydown',function(e){
   var ae=document.activeElement, tg=ae?ae.tagName:'';
+  if(e.key==='Escape' && document.body.classList.contains('side-open')){ setSide(false); return; }
   if(e.key==='/' && tg!=='INPUT' && tg!=='TEXTAREA' && !state.reg){ e.preventDefault(); $('#q').focus(); }
   if(e.key==='Escape'){
+    if(state.talk){ closeTalk(); return; }
     if(state.map){ closeMap(); return; }
     state.q=''; $('#q').value=''; state.fx='';
     state.reg=''; state.cat=''; state.kind=''; fromMap=false; render(); }
