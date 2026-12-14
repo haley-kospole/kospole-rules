@@ -35,9 +35,9 @@ jobs:
           REBUILD: ${{ inputs.rebuild }}
         run: |
           if [ "$REBUILD" = "true" ]; then
-            python 사규갱신.py . --전체재생성
+            python update_rules.py . --전체재생성
           else
-            python 사규갱신.py .
+            python update_rules.py .
           fi
 
       - name: 검색 페이지를 index.html 로
