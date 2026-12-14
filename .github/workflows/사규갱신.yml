@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       rebuild:
-        description: '알리오에 바뀐 게 없어도 화면을 다시 만듭니다 (분류를 고친 뒤 체크)'
+        description: '알리오에 바뀐 게 없어도 화면을 다시 만듭니다'
         type: boolean
         default: false
 
