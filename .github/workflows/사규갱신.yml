@@ -1,4 +1,4 @@
-name: 사규갱신
+name: 사규 자동갱신
 
 on:
   schedule:
@@ -8,27 +8,36 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: 사규갱신
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
+      - name: PDF 처리기 설치
+        run: pip install --quiet pypdf
       - name: 알리오 확인 및 갱신
         run: python 사규갱신.py .
-
-      - name: 변경분 반영
+      - name: 검색 페이지를 index.html 로
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git status --porcelain)" ]; then
-            git add -A
-            git commit -m "사규 자동갱신 $(date -u +'%Y-%m-%d')"
-            git push
+          if [ -f 사규검색.html ]; then
+            cp 사규검색.html index.html
+            rm -f 사규검색.html
+          fi
+      - name: 바뀐 것이 있으면 커밋
+        run: |
+          git config user.name  "사규자동갱신"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "변경 없음 — 커밋하지 않습니다."
           else
-            echo "변경 없음"
+            git commit -m "사규 자동갱신 $(TZ=Asia/Seoul date +'%Y-%m-%d')"
+            git push
           fi
