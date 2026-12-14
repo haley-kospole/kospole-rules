@@ -5,8 +5,8 @@ on:
     - cron: '0 6 * * 5'
   workflow_dispatch:
     inputs:
-      다시만들기:
-        description: '알리오에 바뀐 게 없어도 화면을 다시 만듭니다'
+      rebuild:
+        description: '알리오에 바뀐 게 없어도 화면을 다시 만듭니다 (분류를 고친 뒤 체크)'
         type: boolean
         default: false
 
@@ -14,16 +14,16 @@ permissions:
   contents: write
 
 concurrency:
-  group: 사규갱신
+  group: rules-update
   cancel-in-progress: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
@@ -31,8 +31,10 @@ jobs:
         run: pip install --quiet pypdf
 
       - name: 알리오 확인 및 갱신
+        env:
+          REBUILD: ${{ inputs.rebuild }}
         run: |
-          if [ "${{ inputs.다시만들기 }}" = "true" ]; then
+          if [ "$REBUILD" = "true" ]; then
             python 사규갱신.py . --전체재생성
           else
             python 사규갱신.py .
