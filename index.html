@@ -684,6 +684,19 @@ body.dark .tka-h b{color:#9dc0ea}
   .tkf1 input{flex:1 1 150px}
   .tkf1 .hint{flex:1 1 100%}
 }
+
+/* ── 안내문: 점 목록, 줄바꿈은 화면 너비에 맡긴다 ─── */
+.note-h{display:block;margin:0 0 7px}
+.note-l{margin:0;padding:0;list-style:none}
+.note-l li{position:relative;padding:0 0 0 15px;margin:0 0 5px;
+  line-height:1.75;word-break:keep-all;overflow-wrap:break-word}
+.note-l li:last-child{margin-bottom:0}
+.note-l li::before{content:"\2022";position:absolute;left:3px;top:0;color:var(--ink-3)}
+
+/* ── 방문자 집계: 오른쪽 위 건수 자리 ─────────── */
+.cnt.cnt-hit{font-variant-numeric:tabular-nums;letter-spacing:.01em;white-space:nowrap}
+.cnt.cnt-hit b{font-weight:700;color:var(--ink);margin-left:4px}
+.cnt.cnt-hit i{font-style:normal;margin-left:10px}
 </style>
 </head>
 <body>
@@ -1076,9 +1089,12 @@ function render(){
   var r=search();
   var nreg={}, nr=0;
   r.hits.forEach(function(u){ if(!nreg[u.rkey]){ nreg[u.rkey]=1; nr++; } });
-  $('#cnt').textContent = (r.active && r.hits.length)
-    ? '규정 ' + nr + '개 · 조문 ' + r.hits.length.toLocaleString('ko-KR') + '건'
-    : r.hits.length.toLocaleString('ko-KR') + '건';
+  if(r.active && r.hits.length){
+    $('#cnt').textContent = '규정 ' + nr + '개 · 조문 ' + r.hits.length.toLocaleString('ko-KR') + '건';
+    $('#cnt').classList.remove('cnt-hit');
+  }else{
+    showHit();          /* 찾는 중이 아니면 방문자수를 보여준다 */
+  }
   if(!r.active){ renderHome(); return; }
   if(!r.hits.length){
     $('#body').innerHTML='<div class="inner"><div class="empty"><strong>결과가 없습니다</strong>'+
@@ -1197,11 +1213,11 @@ function renderHome(){
   var nArt=U.filter(function(u){return u.kind==='조문'&&u.cur;}).length;
   $('#body').innerHTML='<div class="inner">'+
     '<div class="note">'+
-      '<b>&#128680; 사용하기 전에 확인하세요.</b>'+
-      '<p>이 페이지는 한글 원본을 자동 변환하였으며 키워드 중심으로 규정을 검색할 때 사용하는 검색용 사본입니다.</p>'+
-      '<p>두 단어 이상 검색하시면 더 정확히 검색하실 수 있습니다.</p>'+
-      '<p>결재·보고·감사 대응에 인용할 조문은 최종적으로 <b>알리오 링크의 원본 파일</b>에서 확인하시기 바랍니다.</p>'+
-      '<p>사규 목록은 매주 금요일 업데이트 됩니다.</p>'+
+      '<b class="note-h">&#128680; 사용하기 전에 확인하세요.</b>'+
+      '<ul class="note-l">'+
+        '<li>이 페이지는 한글 원본을 자동 변환하였으며 키워드 중심으로 규정을 검색할 때 사용하는 검색용 사본입니다. 두 단어 이상 검색하시면 더 정확히 검색하실 수 있습니다.</li>'+
+        '<li>사규 목록은 매주 금요일 자동 업데이트 됩니다.</li>'+
+      '</ul>'+
     '</div>'+
     '<h2 class="home-h">사규 조문 검색</h2>'+
     '<p class="home-p">현행 규정 '+nReg+'건, 조문 '+nArt.toLocaleString('ko-KR')+'개를 조 단위로 찾습니다. '+
@@ -1674,6 +1690,49 @@ function tkState(id, i){
     if(!ok){ toast('처리상태를 바꾸지 못했습니다'); renderTalk(); return; }
     renderTalk(); toast('처리상태를 ' + v + '(으)로 바꿨습니다');
   });
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   방문자 집계
+
+   페이지가 열릴 때 접수함(구글 시트)에 한 번 알린다.
+   남기는 것은 '오늘 처음인가(0/1)' 뿐이다. 이름·부서·주소는 보내지 않는다.
+   같은 기기에서 하루에 여러 번 열면 열람수만 올라간다.
+   ══════════════════════════════════════════════════════════════════ */
+function hitToday(){
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
+}
+var HIT = null;                         /* 접수함이 알려 준 방문자 수 */
+
+/* 찾는 중이 아닐 때 오른쪽 위에 방문자 수를 보여준다 */
+function showHit(){
+  var el = $('#cnt'); if(!el) return;
+  if(!HIT){ el.textContent = ''; el.classList.remove('cnt-hit'); return; }
+  function n(v){ return (Number(v)||0).toLocaleString('en-US'); }
+  el.innerHTML = 'Today <b>' + n(HIT.today) + '</b>' +
+                 '<i>Total</i><b>' + n(HIT.total) + '</b>';
+  el.title = '오늘 ' + n(HIT.today) + '명 열람 ' + n(HIT.todayViews) + '회 · ' +
+             '누적 ' + n(HIT.total) + '명 열람 ' + n(HIT.totalViews) + '회';
+  el.classList.add('cnt-hit');
+}
+
+function sendHit(){
+  if(!TALK_URL) return;                 /* 접수함을 안 붙였으면 세지 않는다 */
+  var day = hitToday(), fresh = 1;
+  try{
+    if(localStorage.getItem('사규검색.방문일') === day) fresh = 0;
+    else localStorage.setItem('사규검색.방문일', day);
+  }catch(e){}
+  fetch(TALK_URL, { method:'POST', body: JSON.stringify({ act:'hit', 'new': fresh }) })
+    .then(function(r){ return r.json(); })
+    .then(function(x){
+      if(!x || !x.ok) return;
+      HIT = x;
+      showHit();
+    })
+    .catch(function(){});                /* 실패하면 조용히 숨긴 채로 둔다 */
 }
 
 function renderSide(){
@@ -2567,6 +2626,7 @@ function openFromHash(){
 window.addEventListener('hashchange', function(){ openFromHash(); });
 
 if(!openFromHash()) render();
+sendHit();
 })();
 
 </script>
