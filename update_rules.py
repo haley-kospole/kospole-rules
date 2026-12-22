@@ -1353,6 +1353,12 @@ body.dark .tka-h b{color:#9dc0ea}
 .cnt.cnt-hit{font-variant-numeric:tabular-nums;letter-spacing:.01em;white-space:nowrap}
 .cnt.cnt-hit b{font-weight:700;color:var(--ink);margin-left:4px}
 .cnt.cnt-hit i{font-style:normal;margin-left:10px}
+.cnt.cnt-old{opacity:.45}
+.cnt.cnt-hit{transition:opacity .25s}
+.tkkey{display:inline-flex;gap:6px;align-items:center;margin-left:8px;flex-wrap:wrap}
+.tkkey input{width:150px;padding:5px 9px;border:1px solid var(--line);border-radius:7px;
+  background:var(--bg);color:var(--ink);font:inherit;font-size:12.5px}
+.tkkey input:focus{outline:none;border-color:var(--blue)}
 """
 
 _JS = r"""(function(){
@@ -2092,10 +2098,30 @@ function fxStep(d){
 var TALK_URL = 'https://script.google.com/macros/s/AKfycbxPT6Nzxg1LoAnelP_jXHU63xyM-pd67Ev6tp414JxMNLyiSgWyiFcBaBOMKtSsgbg/exec';
 
 var TK_ST = ['접수','검토 중','반영 완료','미반영'];
-var talk = { items:null, loading:false, err:'', reply:'', nm:'', tx:'', rtx:'', busy:false };
+var talk = { items:null, loading:false, err:'', reply:'', nm:'', tx:'', rtx:'', busy:false, askKey:false, kx:'' };
 
 function tkAdmin(){ try{ return localStorage.getItem('사규검색.담당자')==='1'; }catch(e){ return false; } }
 function tkSetAdmin(v){ try{ localStorage.setItem('사규검색.담당자', v?'1':'0'); }catch(e){} }
+
+/* 담당자 암호. 화면 소스에는 들어가지 않고, 담당자가 켤 때 입력한 것을 이 기기에만 둔다. */
+function tkKey(v){
+  try{
+    if(v === undefined) return localStorage.getItem('사규검색.열쇠') || '';
+    if(v === null) localStorage.removeItem('사규검색.열쇠');
+    else localStorage.setItem('사규검색.열쇠', v);
+    return v || '';
+  }catch(e){ return ''; }
+}
+
+/* 기기마다 하나씩 주는 번호. 같은 기기가 하루에 몇 번 와도 한 사람으로 세기 위한 것이다.
+   무작위 숫자일 뿐 누구인지는 알 수 없다. */
+function tkVid(){
+  try{
+    var v = localStorage.getItem('사규검색.기기');
+    if(!v){ v = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,8); localStorage.setItem('사규검색.기기', v); }
+    return v;
+  }catch(e){ return 'd0'; }
+}
 function tkMyName(){ try{ return localStorage.getItem('사규검색.이름')||''; }catch(e){ return ''; } }
 function tkSaveName(n){ try{ localStorage.setItem('사규검색.이름', n||''); }catch(e){} }
 
@@ -2126,6 +2152,7 @@ function tkLoad(){
 
 /* 보내기. act 가 'state' 면 처리상태만 바꾼다 */
 function tkSave(o, after){
+  if(o.role === '담당자' || o.act === 'state') o.key = tkKey();   /* 담당자 일에만 붙인다 */
   if(!TALK_URL){
     var a = tkLocal();
     if(o.act === 'state'){
@@ -2144,6 +2171,8 @@ function tkSave(o, after){
     .then(function(d){
       talk.busy = false;
       if(d && d.ok){ if(d.items) talk.items = d.items; after(true); }
+      else if(d && d.why === '열쇠'){ tkKey(null); tkSetAdmin(false); talk.reply=''; renderTalk();
+        toast('담당자 암호가 맞지 않습니다. 다시 켜 주세요'); after(null); }
       else after(false);
     })
     .catch(function(){ talk.busy = false; after(false); });
@@ -2258,6 +2287,11 @@ function renderTalk(){
     '<div class="tkbar">',
       '<button class="tkmod', (admin ? ' on' : ''), '" data-tkmod="1" title="담당자가 답변하고 처리상태를 정할 때 켭니다">',
         (admin ? '담당자 모드 켜짐' : '담당자 모드'), '</button>',
+      (talk.askKey
+        ? '<span class="tkkey"><input id="tkkx" type="password" placeholder="담당자 암호" value="' + esc(talk.kx) + '">' +
+          '<button class="tkcan" data-tkkgo="1">확인</button>' +
+          '<button class="tkcan" data-tkkno="1">취소</button></span>'
+        : ''),
       '<span class="sp"></span>',
       '<button class="tksend" data-tksend="new"', (talk.busy ? ' disabled' : ''), '>',
         (talk.busy ? '등록 중…' : '등록'), '</button>',
@@ -2311,17 +2345,32 @@ function hitToday(){
   return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
 }
 var HIT = null;                         /* 접수함이 알려 준 방문자 수 */
+var HIT_OLD = false;                    /* 아직 지난번 숫자를 보여주는 중인가 */
+
+/* 지난번 숫자를 기기에 저장해 둔다. 접수함 응답이 4~5초 걸려서,
+   그 동안 빈칸을 보여주지 않으려는 것이다. */
+function hitCache(v){
+  try{
+    if(v){ localStorage.setItem('사규검색.방문수', JSON.stringify(v)); return v; }
+    return JSON.parse(localStorage.getItem('사규검색.방문수') || 'null');
+  }catch(e){ return null; }
+}
 
 /* 찾는 중이 아닐 때 오른쪽 위에 방문자 수를 보여준다 */
 function showHit(){
   var el = $('#cnt'); if(!el) return;
-  if(!HIT){ el.textContent = ''; el.classList.remove('cnt-hit'); return; }
+  if(!HIT){ el.textContent = ''; el.classList.remove('cnt-hit','cnt-old'); return; }
   function n(v){ return (Number(v)||0).toLocaleString('en-US'); }
-  el.innerHTML = 'Today <b>' + n(HIT.today) + '</b>' +
-                 '<i>Total</i><b>' + n(HIT.total) + '</b>';
-  el.title = '오늘 ' + n(HIT.today) + '명 열람 ' + n(HIT.todayViews) + '회 · ' +
-             '누적 ' + n(HIT.total) + '명 열람 ' + n(HIT.totalViews) + '회';
+  /* 날이 바뀌었는데 아직 새 숫자가 안 왔으면 오늘치는 숨긴다(틀린 수를 띄우지 않는다) */
+  var sameDay = (HIT.day === hitToday());
+  var td = (HIT_OLD && !sameDay) ? '&ndash;' : '<b>' + n(HIT.today) + '</b>';
+  el.innerHTML = 'Today ' + td + '<i>Total</i><b>' + n(HIT.total) + '</b>';
+  el.title = HIT_OLD
+    ? '지난번에 본 숫자입니다. 새 숫자를 불러오는 중입니다.'
+    : '오늘 ' + n(HIT.today) + '명 열람 ' + n(HIT.todayViews) + '회 · ' +
+      '누적 ' + n(HIT.total) + '명 열람 ' + n(HIT.totalViews) + '회';
   el.classList.add('cnt-hit');
+  el.classList.toggle('cnt-old', HIT_OLD);
 }
 
 function sendHit(){
@@ -2331,14 +2380,20 @@ function sendHit(){
     if(localStorage.getItem('사규검색.방문일') === day) fresh = 0;
     else localStorage.setItem('사규검색.방문일', day);
   }catch(e){}
-  fetch(TALK_URL, { method:'POST', body: JSON.stringify({ act:'hit', 'new': fresh }) })
+  /* 먼저 지난번 숫자를 바로 띄운다 */
+  var cached = hitCache();
+  if(cached){ HIT = cached; HIT_OLD = true; showHit(); }
+
+  fetch(TALK_URL, { method:'POST', body: JSON.stringify({ act:'hit', 'new': fresh, vid: tkVid() }) })
     .then(function(r){ return r.json(); })
     .then(function(x){
       if(!x || !x.ok) return;
-      HIT = x;
+      x.day = day;
+      HIT = x; HIT_OLD = false;
+      hitCache(x);
       showHit();
     })
-    .catch(function(){});                /* 실패하면 조용히 숨긴 채로 둔다 */
+    .catch(function(){});                /* 실패하면 지난번 숫자를 그대로 둔다 */
 }
 
 function renderSide(){
@@ -3140,8 +3195,29 @@ document.addEventListener('click',function(e){
   if(d.tkst!==undefined){ tkState(d.tkst, d.v); return; }
   if(d.tkcan!==undefined){ talk.reply=''; talk.rtx=''; renderTalk(); return; }
   if(d.tksend!==undefined){ tkSend(d.tksend); return; }
-  if(d.tkmod!==undefined){ tkSetAdmin(!tkAdmin()); talk.reply=''; renderTalk();
-    toast(tkAdmin()?'담당자 모드를 켰습니다 — 답변과 처리상태를 정할 수 있습니다':'담당자 모드를 껐습니다'); return; }
+  if(d.tkmod!==undefined){
+    if(tkAdmin()){ tkSetAdmin(false); tkKey(null); talk.reply=''; talk.askKey=false; renderTalk();
+      toast('담당자 모드를 껐습니다'); return; }
+    talk.askKey = true; talk.kx = ''; renderTalk();
+    var kx = $('#tkkx'); if(kx) kx.focus(); return;
+  }
+  if(d.tkkno!==undefined){ talk.askKey=false; talk.kx=''; renderTalk(); return; }
+  if(d.tkkgo!==undefined){
+    var k = String(talk.kx || '').trim();
+    if(!k){ toast('암호를 입력해 주세요'); return; }
+    if(!TALK_URL){ tkKey(k); tkSetAdmin(true); talk.askKey=false; renderTalk(); toast('담당자 모드를 켰습니다'); return; }
+    talk.busy = true; renderTalk();
+    fetch(TALK_URL, { method:'POST', body: JSON.stringify({ act:'auth', key:k }) })
+      .then(function(r){ return r.json(); })
+      .then(function(x){
+        talk.busy = false;
+        if(x && x.ok){ tkKey(k); tkSetAdmin(true); talk.askKey=false; talk.kx=''; renderTalk();
+          toast('담당자 모드를 켰습니다 — 답변과 처리상태를 정할 수 있습니다'); }
+        else { talk.kx=''; renderTalk(); toast('암호가 맞지 않습니다'); }
+      })
+      .catch(function(){ talk.busy=false; renderTalk(); toast('확인하지 못했습니다'); });
+    return;
+  }
   if(d.mreg!==undefined){
     fromMap=true; listScroll=0; state.map=false; state.reg=d.mreg; state.fx=''; render(); return;
   }
@@ -3174,6 +3250,7 @@ document.addEventListener('input',function(e){
   if(e.target && e.target.id==='tknm'){ talk.nm=e.target.value; return; }
   if(e.target && e.target.id==='tktx'){ talk.tx=e.target.value; return; }
   if(e.target && e.target.id==='tkrta'){ talk.rtx=e.target.value; return; }
+  if(e.target && e.target.id==='tkkx'){ talk.kx=e.target.value; return; }
 });
 document.addEventListener('keydown',function(e){
   if(!e.target || e.target.id!=='fxq') return;
