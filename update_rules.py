@@ -10,12 +10,13 @@ r"""
     python 사규갱신.py                  설정된 폴더로 실행
     python 사규갱신.py "D:\경로\사규"    폴더를 직접 지정
     python 사규갱신.py --확인만          무엇이 바뀌었는지만 보고 끝냄
-    python 사규갱신.py --전체재생성       변경이 없어도 HTML 다시 만듦
+    python 사규갱신.py --전체재생성       원본을 모두 다시 받아 처음부터 (느리고 거의 쓸 일 없음)
+    python 사규갱신.py --화면만           알리오에 접속하지 않고 화면만 다시 만듦
     python 사규갱신.py --ssl무시          사내 보안장비 때문에 인증서 오류가 날 때만
 
   필요한 것
     파이썬 3.8 이상.  한글(.hwp/.hwpx) 은 추가 설치 없이 읽는다.
-    정관처럼 PDF 로 공시된 것까지 읽으려면:  pip install pypdf
+    정관처럼 PDF 로 공시된 것까지 읽으려면:  pip install pdfplumber pypdf
 
   폴더 구조
     <사규폴더>\
@@ -392,9 +393,63 @@ def hwpx_to_text(path):
 
 
 # ---- .pdf ----
+def _pdf_cell(x):
+    import html as _h
+    t = re.sub(r'\s+', ' ', (x or '').replace('\n', ' ')).strip()
+    return _h.escape(t, quote=False)
+
+
+def _pdfplumber_text(path):
+    """PDF 에서 글자와 표를 함께 뽑는다.
+
+    pypdf 는 글자를 찍힌 순서로만 모아서 띄어쓰기가 사라지고 표가 통째로 풀린다.
+    pdfplumber 는 글자의 좌표를 보므로 둘 다 살아난다.
+    표는 HWP 변환본과 같은 <table> 모양으로 적어 화면이 똑같이 그려지게 한다.
+    세로줄은 선으로, 가로줄은 글자 위치로 잡아야 행이 뭉개지지 않는다."""
+    import pdfplumber
+    TBL = {'vertical_strategy': 'lines', 'horizontal_strategy': 'text'}
+    out = []
+    with pdfplumber.open(path) as pdf:
+        for pg in pdf.pages:
+            try:
+                tables = pg.find_tables(TBL)
+            except Exception:
+                tables = []
+            boxes = [t.bbox for t in tables]
+
+            def outside(obj, _b=boxes):
+                x0, top = obj.get('x0', 0), obj.get('top', 0)
+                for (a, b, c, d) in _b:
+                    if a - 1 <= x0 <= c + 1 and b - 1 <= top <= d + 1:
+                        return False
+                return True
+
+            try:
+                txt = pg.filter(outside).extract_text() or ''
+            except Exception:
+                txt = pg.extract_text() or ''
+            blocks = [(0.0, txt)]
+            for t in tables:
+                rows = []
+                for r in (t.extract() or []):
+                    cells = [_pdf_cell(c) for c in r]
+                    if not any(cells):
+                        continue
+                    rows.append('<tr>' + ''.join('<td>' + c + '</td>' for c in cells) + '</tr>')
+                if rows:
+                    blocks.append((t.bbox[1], '<table>\n' + '\n'.join(rows) + '\n</table>'))
+            blocks.sort(key=lambda x: x[0])
+            out.append('\n'.join(b for _, b in blocks if b.strip()))
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
+
+
 def pdf_to_text(path):
     try:
-        from pypdf import PdfReader
+        return _pdfplumber_text(path)        # 띄어쓰기와 표를 함께 살린다
+    except ImportError:
+        pass
+    try:
+        from pypdf import PdfReader               # 예비: 설치가 안 된 환경
         return '\n'.join((p.extract_text() or '') for p in PdfReader(path).pages).strip()
     except ImportError:
         pass
@@ -405,7 +460,7 @@ def pdf_to_text(path):
             return r.stdout.decode('utf-8', 'replace').strip()
     except Exception:
         pass
-    raise RuntimeError('PDF를 읽으려면 pypdf 가 필요합니다 — pip install pypdf')
+    raise RuntimeError('PDF를 읽으려면 pdfplumber 가 필요합니다 — pip install pdfplumber')
 
 
 # ==========================================================================
@@ -1435,6 +1490,7 @@ function indentBody(html){
     if(!s){ prevIdx=-1; continue; }           /* 빈 줄은 문단을 끊는다 */
     var endsSp = /[ \t\u00a0]$/.test(raw);     /* 원본이 낱말 사이에서 끊겼는지 */
     var plain = plainOf(s);
+
     var lv = levelOf(plain);
     if(lv < 0){
       /* 기호가 없고, 앞 줄이 여백까지 꽉 찬 채 문장이 안 끝났으면 같은 문단이다 */
@@ -3696,6 +3752,25 @@ def rebuild_html(base, mdroot):
     return outp, len(html), data
 
 
+def run_html_only(base):
+    """알리오에 접속하지 않고, 이미 받아 둔 변환본으로 화면만 다시 만든다.
+    알리오가 멎은 날에도 되고, 원본을 다시 받지 않으니 중복이 생길 일이 없다."""
+    base = os.path.abspath(base)
+    if not os.path.isdir(base):
+        print('[중단] 폴더가 없습니다: %s' % base)
+        return 2
+    mdroot = os.path.join(base, '_자동화', '변환본')
+    if not os.path.isdir(mdroot):
+        print('[중단] 변환본 폴더가 없습니다: %s' % mdroot)
+        return 2
+    print('화면만 다시 만들기 — %s' % datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))
+    outp, size, data = rebuild_html(base, mdroot)
+    n, u = len(data.get('regs') or []), len(data.get('units') or [])
+    print('  %s (%d자, 규정 %d건, 조문 %d건)' % (os.path.basename(outp), size, n, u))
+    log(base, '화면만 다시 만듦 (규정 %d건, 조문 %d건)' % (n, u))
+    return 0
+
+
 def run(base, check_only=False, force=False, insecure=False):
     base = os.path.abspath(base)
     if not os.path.isdir(base):
@@ -3886,13 +3961,15 @@ def run(base, check_only=False, force=False, insecure=False):
 
 def main(argv):
     base = BASE_DIR
-    check_only = force = insecure = False
+    check_only = force = insecure = html_only = False
     rest = []
     for a in argv[1:]:
         if a in ('--확인만', '--check'):
             check_only = True
         elif a in ('--전체재생성', '--force'):
             force = True
+        elif a in ('--화면만', '--html-only'):
+            html_only = True
         elif a in ('--ssl무시', '--insecure'):
             insecure = True
         elif a in ('-h', '--help', '--도움말'):
@@ -3903,6 +3980,8 @@ def main(argv):
     if rest:
         base = rest[0]
     try:
+        if html_only:
+            return run_html_only(base)
         return run(base, check_only, force, insecure)
     except KeyboardInterrupt:
         print('\n중단했습니다.')
