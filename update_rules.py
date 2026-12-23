@@ -493,8 +493,20 @@ def meta_from_name(fn):
     return name, date, kind
 
 
+# 한글 전용 글꼴의 사용자 정의 영역(PUA) 글자. 유니코드에 짝이 없어 화면에서 네모로 뜬다.
+# 0xF000 은 말머리 기호, 0xF09E 는 가운뎃점으로 쓰인다. 나머지는 버린다.
+_PUA_MAP = {'\uf000': '\u00b7', '\uf09e': '\u00b7'}
+_PUA_ANY = re.compile(r'[\ue000-\uf8ff\ufffd]')
+
+
+def fix_glyphs(t):
+    for a, b in _PUA_MAP.items():
+        t = t.replace(a, b)
+    return _PUA_ANY.sub('', t)
+
+
 def parse(path, category):
-    raw = open(path, encoding='utf-8').read()
+    raw = fix_glyphs(open(path, encoding='utf-8').read())
     raw = raw.split('## [문서에 남아 있는 메모')[0]          # 공유용: 메모 제거
     raw = raw.split('## [문서 내 메모')[0]
     raw = re.sub(r'[ \t]*<!--.*?-->[ \t]*\n?', '', raw, flags=re.S)   # 변환 흔적 주석 제거
@@ -651,9 +663,15 @@ def outline_units(raw):
     out, seen = [], {}
     for k, (ln_no, title) in enumerate(marks):
         end = marks[k + 1][0] if k + 1 < len(marks) else len(lines)
-        txt = '\n'.join(lines[ln_no:end]).strip()
-        if not txt:
-            continue
+        body = lines[ln_no + 1:end]
+        rest = lines[ln_no].strip()
+        # 표제 줄은 제목으로 이미 쓰였다. 뒤에 덧붙은 설명이 있으면 그것만 남긴다.
+        head_src = re.sub(r'\s+', ' ', rest)
+        extra = head_src[len(title):].strip(' :\uff1a,\u00b7') if head_src.startswith(title) else ''
+        if extra:
+            body = [extra] + body
+        # 하위 항목만 있고 제 본문이 없는 표제(예: '4. 세부집행지침')는 제목만 남긴다.
+        txt = '\n'.join(body).strip()
         seen[title] = seen.get(title, 0) + 1
         if seen[title] > 1:
             title = '%s (%d)' % (title, seen[title])
@@ -1526,11 +1544,15 @@ function alioOf(reg){
    줄머리 기호로 단계를 매긴다.  항 ①  >  호 1.  >  목 가.  >  세목 1)
    표(<table> …) 안은 건드리지 않는다.                                 */
 var LV = [
-  [/^[①-⑳]/, 1],                 /* ① ② ③ … ⑳        항   */
+  [/^[\u3141\u25a1]\s/, 1],                  /* ㅁ □              지침류 큰 묶음 */
+  [/^[\u2460-\u2473]/, 1],                 /* ① ② ③ … ⑳        항   */
   [/^\(?\d{1,2}\s*[.]\s/, 2],              /* 1.  2.            호   */
+  [/^[\u3147\u25cb\u25cf\u25e6]\s/, 3],         /* ㅇ ○ ● ◦          지침류 항목 */
   [/^[가-힣]\s*[.]\s/, 3],                 /* 가. 나. 다.        목   */
   [/^\(?\d{1,2}\s*\)\s/, 4],               /* 1)  (1)           세목 */
-  [/^[가-힣]\s*\)\s/, 5]                   /* 가) 나)                 */
+  [/^[-\u2013\u2014]\s/, 4],                   /* -  –              지침류 세목 */
+  [/^[가-힣]\s*\)\s/, 5],                  /* 가) 나)                 */
+  [/^[\u00b7\u2022\u25aa]\s?/, 5]                /* ·  •  ▪           가장 안쪽 */
 ];
 function levelOf(s){
   for(var i=0;i<LV.length;i++) if(LV[i][0].test(s)) return LV[i][1];
