@@ -428,6 +428,8 @@ def _pdfplumber_text(path):
                 txt = pg.filter(outside).extract_text() or ''
             except Exception:
                 txt = pg.extract_text() or ''
+            # 쪽바닥의 쪽수(- 12 -)는 문장 한가운데를 끊어 놓으므로 버린다
+            txt = '\n'.join(l for l in txt.split('\n') if not _PAGENO.match(l.strip()))
             blocks = [(0.0, txt)]
             for t in tables:
                 rows = []
@@ -545,7 +547,7 @@ def parse(path, category):
     # 조문이 거의 없는 문서(예산집행지침 등)는 블록 단위로 분할
     arts = [u for u in units if u['kind'] == '조문']
     if len(arts) < 3:
-        units = chunk_plain(raw)
+        units = outline_units(raw) or chunk_plain(raw)
 
     for u in units:
         u['reg'] = name
@@ -576,6 +578,83 @@ def parse(path, category):
         else:
             u['label'] = u['title']
     return units, name, date, kind
+
+
+_DOT_LEAD = re.compile(r'[·\u2024.]{4,}')          # 목차 줄의 점선
+_H_ROMAN  = re.compile(r'^([\u2160-\u2169]+)\s*\.\s*(\S.*)$')      # Ⅰ. Ⅱ.
+_H_NUM    = re.compile(r'^(\d{1,2})\s*\.\s*(\S.*)$')               # 1. 2.
+_H_KOR    = re.compile(r'^([가-힣])\s*\.\s*(\S.*)$')                # 가. 나.
+_PAGENO   = re.compile(r'^[-\u2010-\u2015\u2212]\s*\d{1,3}\s*[-\u2010-\u2015\u2212]$')
+_H_ATT    = re.compile(r'^[\[(（]\s*(별표|별지|첨부|서식)\s*(\d*)\s*[\])）]')
+
+
+def _head_text(s):
+    """'가. 예산관리자 : 예산총괄책임자(…)' -> '가. 예산관리자'"""
+    t = re.split(r'\s[:\uff1a]\s', s)[0]
+    t = re.split(r'[(（]', t)[0]
+    return t.strip(' ,\u00b7')[:30]
+
+
+def outline_units(raw):
+    """문서가 제 목차(Ⅰ. / 1. / 가. / [별표])를 갖고 있으면 그것을 단위로 삼는다.
+
+    조문이 없는 지침류는 글자 수로 토막 내면 제목 자리에 문장 조각이 올라와
+    목록과 신구대조표가 못 쓰게 된다. 목차를 쓰면 판본이 달라도 같은 이름이
+    나와서 맞대어 볼 수 있다. 목차를 못 찾으면 None 을 돌려준다."""
+    lines = raw.split('\n')
+    body = None
+    for i, ln in enumerate(lines):
+        s = re.sub(r'\s+', ' ', ln.strip())
+        if _H_ROMAN.match(s) and not _DOT_LEAD.search(ln):
+            body = i
+            break
+    if body is None:
+        return None
+
+    marks, intbl, inatt = [], False, False
+    for i in range(body, len(lines)):
+        ln = lines[i]
+        if '<table' in ln:
+            intbl = True
+        if '</table>' in ln:
+            intbl = False
+            continue
+        if intbl or _DOT_LEAD.search(ln):
+            continue
+        s = re.sub(r'\s+', ' ', ln.strip())
+        if not s:
+            continue
+        m = _H_ATT.match(s)
+        if m:                                   # 별표·첨부부터는 서식이라 안쪽은 보지 않는다
+            lab = re.sub(r'\s+', ' ', s[:m.end()]).strip()
+            marks.append((i, (lab + ' ' + _head_text(s[m.end():])).strip()[:34]))
+            inatt = True
+            continue
+        if inatt:
+            continue
+        if _H_ROMAN.match(s):
+            marks.append((i, _head_text(s)))
+            continue
+        m = _H_NUM.match(s) or _H_KOR.match(s)
+        if m and not re.match(r'^[\d.()]+$', re.sub(r'\s+', '', m.group(2))):
+            h = _head_text(s)
+            if 4 <= len(h) <= 30:
+                marks.append((i, h))
+    if len(marks) < 4:                          # 목차라고 보기 어렵다
+        return None
+
+    out, seen = [], {}
+    for k, (ln_no, title) in enumerate(marks):
+        end = marks[k + 1][0] if k + 1 < len(marks) else len(lines)
+        txt = '\n'.join(lines[ln_no:end]).strip()
+        if not txt:
+            continue
+        seen[title] = seen.get(title, 0) + 1
+        if seen[title] > 1:
+            title = '%s (%d)' % (title, seen[title])
+        out.append({'kind': '항목', 'no': len(out) + 1, 'title': title,
+                    'chapter': '', 'text': txt})
+    return out or None
 
 
 def chunk_plain(raw, size=1400):
@@ -670,9 +749,13 @@ def build_index(src_root):
     for key in order:
         rec = picked[key]
         us = rec['us']
+        # 조문이 없는 지침류(예산집행지침 등)는 목차 항목을 본문 단위로 센다.
+        # 0 으로 두면 화면이 '본문 없는 스캔본'으로 보고 신구대조표를 포기한다.
+        n_art = len([u for u in us if u['kind'] == '조문'])
+        if not n_art:
+            n_art = len([u for u in us if u['kind'] == '항목'])
         regs.append({'reg': rec['name'], 'cat': rec['cat'], 'date': rec['date'],
-                     'rev': rec['kind'], 'units': len(us),
-                     'arts': len([u for u in us if u['kind'] == '조문'])})
+                     'rev': rec['kind'], 'units': len(us), 'arts': n_art})
         all_units.extend(us)
 
     split_units = []
@@ -1457,6 +1540,8 @@ function lnW(t){
 var LN_END = /[.!?:>\u2026\u300d\u300f\u3011]$/;   /* 문장이 끝난 표시 */
 function plainOf(s){ return s.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim(); }
 
+var PAGENO = /^[-\u2010-\u2015\u2212]\s*\d{1,3}\s*[-\u2010-\u2015\u2212]$/;
+
 function indentBody(html){
   var lines = html.split('\n'), out = [], depth = 0, last = 0, buf = [];
   function flushTable(){ if(buf.length){ out.push(buf.join('\n')); buf=[]; prevIdx=-1; } }
@@ -1475,6 +1560,8 @@ function indentBody(html){
   var prevIdx = -1, prevPlain = '', prevSp = false;
   for(var i=0;i<lines.length;i++){
     var raw = lines[i], s = raw.trim();
+    /* 원본 쪽바닥의 쪽수(- 12 -)는 문장 한가운데를 끊어 놓는다. 표 밖에서만 뺀다. */
+    if(depth === 0 && PAGENO.test(s)) continue;
     if(depth > 0){                            /* 표 안 */
       buf.push(raw);
       depth += (raw.split('<table').length-1) - (raw.split('</table>').length-1);
