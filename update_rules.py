@@ -446,12 +446,17 @@ def _pdfplumber_text(path):
 
 
 def pdf_to_text(path):
+    # pdfplumber 가 글자 좌표를 보고 띄어쓰기와 표를 함께 살린다. 이것이 본줄기다.
+    # 아래 예비 수단들은 글자가 다 붙어 나오고 표가 사라지므로, 쓰이면 반드시 알린다.
     try:
-        return _pdfplumber_text(path)        # 띄어쓰기와 표를 함께 살린다
+        return _pdfplumber_text(path)
     except ImportError:
-        pass
+        print('  [경고] pdfplumber 가 없습니다. pip install pdfplumber — 변환 품질이 크게 떨어집니다')
+    except Exception as e:
+        print('  [경고] pdfplumber 변환 실패(%s: %s) — 예비 수단으로 넘어갑니다: %s'
+              % (type(e).__name__, str(e)[:80], os.path.basename(path)))
     try:
-        from pypdf import PdfReader               # 예비: 설치가 안 된 환경
+        from pypdf import PdfReader               # 예비: 띄어쓰기·표가 깨진다
         return '\n'.join((p.extract_text() or '') for p in PdfReader(path).pages).strip()
     except ImportError:
         pass
