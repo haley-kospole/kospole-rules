@@ -499,10 +499,20 @@ _PUA_MAP = {'\uf000': '\u00b7', '\uf09e': '\u00b7'}
 _PUA_ANY = re.compile(r'[\ue000-\uf8ff\ufffd]')
 
 
+# 줄 끝에 남은 공백. 끊긴 낱말을 이어 붙일 때 가운데에 끼어들어
+# '집행      과목의' 처럼 벌어져 보인다.
+# 글자 사이의 연속 공백은 손대지 않는다. 별지 서식의 빈칸(제    호, 직    위)과
+# 연혁의 칸 맞춤이라서, 지우면 서식이 깨진다.
+_TAIL_SP = re.compile(r'[ \t\u00a0\u3000]+$', re.M)
+
+
 def fix_glyphs(t):
     for a, b in _PUA_MAP.items():
         t = t.replace(a, b)
-    return _PUA_ANY.sub('', t)
+    t = _PUA_ANY.sub('', t)
+    t = _TAIL_SP.sub('', t)          # 줄 끝 공백
+    # 쪽바닥의 쪽수(- 12 -)는 신구대조표에서 '바뀐 조문'으로 잡히고 문장도 끊는다.
+    return '\n'.join(l for l in t.split('\n') if not _PAGENO.match(l.strip()))
 
 
 def parse(path, category):
@@ -1520,6 +1530,11 @@ body.dark .tka-h b{color:#9dc0ea}
 .tkkey input{width:150px;padding:5px 9px;border:1px solid var(--line);border-radius:7px;
   background:var(--bg);color:var(--ink);font:inherit;font-size:12.5px}
 .tkkey input:focus{outline:none;border-color:var(--blue)}
+
+/* 말머리 칸 — 기호 폭이 달라도 둘째 줄이 첫 글자에 맞게 떨어진다 */
+.artbody .ln.mkln{display:flex;align-items:flex-start;text-indent:0}
+.artbody .ln.mkln>.mk{flex:0 0 auto;margin-right:.3em;white-space:pre}
+.artbody .ln.mkln>.tx{flex:1 1 auto;min-width:0}
 """
 
 _JS = r"""(function(){
@@ -1569,6 +1584,22 @@ function plainOf(s){ return s.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
 
 var PAGENO = /^[-\u2010-\u2015\u2212]\s*\d{1,3}\s*[-\u2010-\u2015\u2212]$/;
 
+/* 말머리(ㅇ, -, ·, 1., 가. …)를 따로 칸에 담는다.
+   기호마다 폭이 달라서 text-indent 하나로는 둘째 줄이 글자에 안 맞는다.
+   기호 칸을 두고 나머지를 옆에 붙이면 폭과 상관없이 맞는다. */
+var MK_HEAD = /^(\s*(?:[\u3141\u25a1\u3147\u25cb\u25cf\u25e6\u00b7\u2022\u25aa\u2013\u2014-]|[\u2460-\u2473]|\(?\d{1,2}\s*[.)]|[가-힣]\s*[.)])\s*)/;
+function mkLine(lv, s){
+  if(lv < 0) return '<p class="ln lv' + lv + '">' + s + '</p>';
+  var m = MK_HEAD.exec(s.replace(/^(<[^>]+>)+/, ''));
+  if(!m || !m[1].trim()) return '<p class="ln lv' + lv + '">' + s + '</p>';
+  var cut = s.indexOf(m[1]);
+  if(cut < 0) return '<p class="ln lv' + lv + '">' + s + '</p>';
+  var head = s.slice(0, cut + m[1].length), rest = s.slice(cut + m[1].length);
+  if(!rest) return '<p class="ln lv' + lv + '">' + s + '</p>';
+  return '<p class="ln mkln lv' + lv + '"><span class="mk">' + head.replace(/\s+$/, '') +
+         '</span><span class="tx">' + rest + '</span></p>';
+}
+
 function indentBody(html){
   var lines = html.split('\n'), out = [], depth = 0, last = 0, buf = [];
   function flushTable(){ if(buf.length){ out.push(buf.join('\n')); buf=[]; prevIdx=-1; } }
@@ -1582,7 +1613,7 @@ function indentBody(html){
     var ww = lnW(plainOf(t));
     if(ww > maxW) maxW = ww;
   }
-  var FULL = Math.max(40, maxW - 10);
+  var FULL = Math.max(40, maxW - 16);     /* 오른쪽 여백이 들쭉날쭉해 여유를 둔다 */
 
   var prevIdx = -1, prevPlain = '', prevSp = false;
   for(var i=0;i<lines.length;i++){
@@ -1618,7 +1649,7 @@ function indentBody(html){
       }
       lv = last;                              /* 기호 없는 줄은 앞 단계를 잇는다 */
     } else last = lv;
-    out.push('<p class="ln lv'+lv+'">'+s+'</p>');
+    out.push(mkLine(lv, s));
     prevIdx = out.length-1; prevPlain = plain; prevSp = endsSp;
   }
   flushTable();
@@ -2601,6 +2632,12 @@ function dNorm(s){
   return String(s||'').replace(/</g,' <').replace(/>/g,'> ').replace(/\s+/g,' ').trim();
 }
 
+/* '같다/다르다' 판정 전용. 낱말 안 띄어쓰기(목 적 ↔ 목적)까지 무시한다.
+   한글 공문은 제목을 '목  적'처럼 벌려 쓰는 일이 잦고, 한글본과 PDF본에서
+   그 간격이 달라진다. 뜻이 같으므로 '바뀐 조문'으로 세면 안 된다.
+   dNorm 은 낱말 단위 비교(dWords)에 쓰이므로 공백을 남겨 두어야 한다. */
+function dBare(s){ return dNorm(s).replace(/\s+/g, ''); }
+
 /* 조문 짝짓기 열쇠. 별표는 (1/3) 같은 쪽수 꼬리를 떼고 하나로 묶는다 */
 function dKey(u){
   if(u.kind==='조문' && u.no!=null) return 'A'+u.no+'-'+(u.sub||'');
@@ -2678,7 +2715,7 @@ function dReflow(t){
 }
 function dLineRows(oldT,newT){
   var A=dReflow(oldT), B=dReflow(newT);
-  var ops=dLCS(A,B,function(x,y){ return dNorm(x)===dNorm(y); });
+  var ops=dLCS(A,B,function(x,y){ return dBare(x)===dBare(y); });
   if(!ops) return [['mod', esc(oldT), esc(newT)]];
   var rows=[], i=0;
   while(i<ops.length){
@@ -2738,7 +2775,7 @@ function buildDiff(oldKey,newKey,showAll){
       return;
     }
 
-    var same = dNorm(a.text)===dNorm(b.text) && dNorm(a.label)===dNorm(b.label);
+    var same = dBare(a.text)===dBare(b.text) && dBare(a.label)===dBare(b.label);
     if(same){
       if(!showAll) return;
       html.push('<tr class="r-head"><td>'+head+'</td><td>'+head+'</td></tr>');
