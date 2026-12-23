@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       rebuild:
-        description: '알리오에 바뀐 게 없어도 화면을 다시 만듭니다'
+        description: '알리오에 접속하지 않고 화면만 다시 만듭니다'
         type: boolean
         default: false
 
@@ -28,14 +28,14 @@ jobs:
           python-version: '3.12'
 
       - name: PDF 처리기 설치
-        run: pip install --quiet pypdf
+        run: pip install --quiet pdfplumber pypdf
 
       - name: 알리오 확인 및 갱신
         env:
           REBUILD: ${{ inputs.rebuild }}
         run: |
           if [ "$REBUILD" = "true" ]; then
-            python update_rules.py . --전체재생성
+            python update_rules.py . --화면만
           else
             python update_rules.py .
           fi
