@@ -1538,6 +1538,14 @@ body.dark .tka-h b{color:#9dc0ea}
 
 /* 신구대조표를 잠시 닫아 둔 규정의 표시 */
 .cmpbtn.cmpbtn-off{color:var(--ink-3);border-style:dashed;cursor:default;opacity:.75}
+
+/* 신구대조표 안의 표 비교 — 바뀐 칸만 짚는다 */
+.cmp .t-cmp{width:100%;border-collapse:collapse;font-size:12.5px;margin:2px 0}
+.cmp .t-cmp td{border:1px solid var(--line);padding:3px 5px;vertical-align:top;word-break:break-word}
+.cmp .t-cmp tr.t-gap td{border:0;background:repeating-linear-gradient(135deg,transparent,transparent 5px,var(--line) 5px,var(--line) 6px);height:10px;padding:0}
+.cmp .t-cmp td.t-hot{background:var(--hl-bg,#fff3cd);font-weight:600}
+.cmp .t-cmp tr.t-del td{text-decoration:line-through;opacity:.65}
+.cmp .t-cmp tr.t-add td{background:var(--add-bg,#e7f5ec)}
 """
 
 _JS = r"""(function(){
@@ -2720,13 +2728,91 @@ function dReflow(t){
   });
   return out;
 }
+/* ───── 표가 든 조문의 비교 ─────
+   표를 글자 줄로 늘어놓으면 빈 칸과 숫자까지 한 줄로 세어서,
+   한 군데만 어긋나도 그 뒤가 전부 밀린다. 그래서 바뀌지 않은 데까지 다 떠 버린다.
+   표는 통째로 한 덩이로 짝지은 뒤, 안에서 행과 칸으로 다시 짝지어야 한다. */
+
+/* 표 한 덩이는 한 토막으로, 나머지는 줄 단위로 끊는다 */
+function dTokens(t){
+  var s = String(t || ''), out = [], re = /<table[^>]*>[\s\S]*?<\/table>/gi, last = 0, m;
+  function text(chunk){
+    chunk.split('\n').forEach(function(ln){
+      var x = ln.trim();
+      if(!x) return;
+      var prev = out.length ? out[out.length-1] : '';
+      var cont = out.length && levelOf(x) < 0 && !dIsTbl(prev) &&
+                 !/^제\s*\d+\s*조/.test(x) && !/^(부\s*칙|별\s*표|별\s*지)/.test(x);
+      if(cont) out[out.length-1] += ' ' + x; else out.push(x);
+    });
+  }
+  while((m = re.exec(s))){
+    if(m.index > last) text(s.slice(last, m.index));
+    out.push(m[0]);
+    last = re.lastIndex;
+  }
+  if(last < s.length) text(s.slice(last));
+  return out;
+}
+function dIsTbl(t){ return /^\s*<table/i.test(String(t||'')); }
+function dShow(t){ return dIsTbl(t) ? liveTables(esc(t)) : esc(t); }
+
+/* 표 하나를 행 배열(행마다 칸 배열)로 */
+function dParseTable(src){
+  var rows = [], re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi, m;
+  while((m = re.exec(src))){
+    var cells = [], c = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi, x;
+    while((x = c.exec(m[1]))) cells.push(x[1].replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim());
+    rows.push(cells);
+  }
+  return rows;
+}
+function dRowKey(c){ return c.join('\u0001').replace(/\s+/g,''); }
+function dCellSame(a,b){ return String(a||'').replace(/\s+/g,'') === String(b||'').replace(/\s+/g,''); }
+
+/* 표 두 개를 나란히 — 바뀐 칸에만 색을 입힌다 */
+function dTablePair(aSrc, bSrc){
+  var A = dParseTable(aSrc), B = dParseTable(bSrc);
+  var ops = dLCS(A.map(dRowKey), B.map(dRowKey), function(x,y){ return x === y; });
+  if(!ops) return [liveTables(esc(aSrc)), liveTables(esc(bSrc))];
+  var wide = 1;
+  A.concat(B).forEach(function(r){ if(r.length > wide) wide = r.length; });
+  function row(cells, cls, mark){
+    if(!cells) return '<tr class="t-gap"><td colspan="'+wide+'">&nbsp;</td></tr>';
+    return '<tr'+(cls ? ' class="'+cls+'"' : '')+'>'+cells.map(function(c, ix){
+      return '<td'+((mark && mark.indexOf(ix) >= 0) ? ' class="t-hot"' : '')+'>'+esc(c)+'</td>';
+    }).join('')+'</tr>';
+  }
+  var ra = [], rb = [], i = 0;
+  while(i < ops.length){
+    if(ops[i][0] === '='){ ra.push(row(A[ops[i][1]])); rb.push(row(B[ops[i][2]])); i++; continue; }
+    var dl = [], ad = [];
+    while(i < ops.length && ops[i][0] !== '='){
+      if(ops[i][0] === '-') dl.push(A[ops[i][1]]); else ad.push(B[ops[i][2]]);
+      i++;
+    }
+    var n = Math.max(dl.length, ad.length);
+    for(var k = 0; k < n; k++){
+      var a = dl[k], b = ad[k];
+      if(a && b){
+        var mk = [], w = Math.max(a.length, b.length);
+        for(var j = 0; j < w; j++) if(!dCellSame(a[j], b[j])) mk.push(j);
+        ra.push(row(a, 't-mod', mk)); rb.push(row(b, 't-mod', mk));
+      } else if(a){ ra.push(row(a, 't-del')); rb.push(row(null)); }
+      else { ra.push(row(null)); rb.push(row(b, 't-add')); }
+    }
+  }
+  return ['<table class="t-cmp">'+ra.join('')+'</table>',
+          '<table class="t-cmp">'+rb.join('')+'</table>'];
+}
+
 function dLineRows(oldT,newT){
-  var A=dReflow(oldT), B=dReflow(newT);
+  var A=dTokens(oldT), B=dTokens(newT);
   var ops=dLCS(A,B,function(x,y){ return dBare(x)===dBare(y); });
-  if(!ops) return [['mod', esc(oldT), esc(newT)]];
+  if(!ops) return [['mod', dShow(oldT), dShow(newT)]];
   var rows=[], i=0;
   while(i<ops.length){
-    if(ops[i][0]==='='){ var t=A[ops[i][1]]; rows.push(['same',esc(t),esc(t)]); i++; continue; }
+    if(ops[i][0]==='='){ var t=A[ops[i][1]]; rows.push(['same',dShow(t),dShow(t)]); i++; continue; }
     var dl=[], ad=[];
     while(i<ops.length && ops[i][0]!=='='){
       if(ops[i][0]==='-') dl.push(A[ops[i][1]]); else ad.push(B[ops[i][2]]);
@@ -2735,12 +2821,19 @@ function dLineRows(oldT,newT){
     var n=Math.max(dl.length, ad.length);
     for(var k=0;k<n;k++){
       if(k<dl.length && k<ad.length){
-        var wd=dWordDiff(dl[k], ad[k]);
-        rows.push(['mod', wd[0], wd[1]]);
+        if(dIsTbl(dl[k]) && dIsTbl(ad[k])){
+          var tp=dTablePair(dl[k], ad[k]);
+          rows.push(['mod', tp[0], tp[1]]);
+        } else if(dIsTbl(dl[k]) || dIsTbl(ad[k])){
+          rows.push(['mod', dShow(dl[k]), dShow(ad[k])]);
+        } else {
+          var wd=dWordDiff(dl[k], ad[k]);
+          rows.push(['mod', wd[0], wd[1]]);
+        }
       } else if(k<dl.length){
-        rows.push(['del', esc(dl[k]), '']);
+        rows.push(['del', dShow(dl[k]), '']);
       } else {
-        rows.push(['add', '', esc(ad[k])]);
+        rows.push(['add', '', dShow(ad[k])]);
       }
     }
   }
@@ -2792,12 +2885,6 @@ function buildDiff(oldKey,newKey,showAll){
 
     nMod++;
     html.push('<tr class="r-head"><td>'+esc(a.label)+'</td><td>'+head+'</td></tr>');
-    if(dHasTable(a.text)||dHasTable(b.text)){
-      html.push('<tr><td class="c-old"><div class="c-tbl">'+liveTables(esc(a.text))+
-                '</div></td><td class="c-new"><div class="c-tbl">'+liveTables(esc(b.text))+
-                '</div></td></tr>');
-      return;
-    }
     dLineRows(a.text, b.text).forEach(function(r){
       var t=r[0];
       if(t==='same') html.push('<tr><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>');
@@ -2818,7 +2905,7 @@ function kdate(d){ var p=String(d||'').split('-');
    본문이 거의 표로만 되어 있으면 표 안쪽까지 줄 단위로 짝지어야 하는데,
    지금 비교 방식은 표를 글자 그대로 늘어놓아 바뀐 데를 찾을 수 없다.
    고칠 때까지 잘못된 비교를 보여 주느니 막아 둔다. */
-var DIFF_OFF = ['예산집행지침'];
+var DIFF_OFF = [];
 
 function diffOff(reg){ return DIFF_OFF.indexOf(String(reg)) >= 0; }
 
