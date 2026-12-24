@@ -4052,7 +4052,7 @@ _MID  = r"""</style>
 <div class="flag"><i></i><i></i><i></i><i></i></div>
 <div class="mhead">
   <button class="menu-btn" data-side="1" aria-label="규정 목록 열기">&#9776;</button>
-  <span>전자규정집</span>
+  <span>전자규정집</span> <small data-ver="s" style="font-size:11px;font-weight:600;color:var(--ink-3)"></small>
 </div>
 <div class="wrap">
   <aside class="side" id="sidewrap">
@@ -4060,6 +4060,8 @@ _MID  = r"""</style>
       <button class="bt" data-home="1" title="처음으로">
         <h1>전자규정집</h1>
         <p>한국스포츠레저(주) 내부규정</p>
+        <p data-ver></p>
+        <p data-checked="checked.txt"></p>
       </button>
       <button class="mapbtn" data-map="1" id="mapbtn" title="사규 현황판 — 분류와 구분으로 한눈에 보기">현황판</button>
       <button class="sideclose" data-side="1" title="목록 닫기" aria-label="목록 닫기">&times;</button>
@@ -4101,6 +4103,20 @@ _MID  = r"""</style>
 _TAIL = r""";
 """
 _FOOT = r"""
+</script>
+<script>
+/* 버전 표시: 번호는 version.json 에서만 고친다. data-ver="s" 는 번호만, data-checked 는 자료 갱신일 파일 */
+(function(){
+  function get(u){ return fetch(u,{cache:'no-store'}).then(function(r){ return r.ok ? r.text() : ''; }).catch(function(){ return ''; }); }
+  var els=document.querySelectorAll('[data-ver]'), day=document.querySelector('[data-checked]');
+  get('version.json').then(function(t){
+    var v; try{ v=JSON.parse(t); }catch(e){ return; }
+    els.forEach(function(e){ e.textContent = e.getAttribute('data-ver')==='s' ? v.version : v.version+' \u00b7 '+v.released; });
+  });
+  if(day) get(day.getAttribute("data-checked")).then(function(t){
+    var m=/^\d{4}-(\d\d)-(\d\d)/.exec(t); if(m) day.textContent='자료 갱신 '+(+m[1])+'.'+(+m[2])+'.';
+  });
+})();
 </script>
 </body>
 </html>
@@ -4264,6 +4280,10 @@ def save_manifest(base, man):
     man['최종확인'] = datetime.date.today().isoformat()
     man['규정수'] = len(man.get('규정', []))
     json.dump(man, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    # 화면의 '자료 갱신' 날짜 (한국시간)
+    kst = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)
+    with open(os.path.join(base, 'checked.txt'), 'w', encoding='utf-8') as f:
+        f.write(kst.date().isoformat() + '\n')
 
 
 def scan_sources(base):
