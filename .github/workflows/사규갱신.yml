@@ -3,6 +3,7 @@ name: 사규 자동갱신
 on:
   schedule:
     - cron: '0 23 * * *'
+    - cron: '0 3 * * *'      # 예비. 아침에 알리오가 안 열렸을 때를 위해 낮 12시에 한 번 더
   workflow_dispatch:
     inputs:
       rebuild:
@@ -72,6 +73,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # 알리오가 안 열린 것뿐이면 다음 실행이 따라잡는다. 이틀 넘게 이어질 때만 알린다
+          LAST=$(python -c "import json;print(json.load(open('_자동화/manifest.json',encoding='utf-8'))['최종확인'])")
+          if [ ! -s /tmp/check.txt ] && [ $(( ($(date +%s) - $(date -d "$LAST" +%s)) / 86400 )) -lt 3 ]; then
+            echo "알리오 접속 문제로 보입니다. 마지막 확인 $LAST — 아직 알리지 않습니다."; exit 0
+          fi
           { echo "오늘 자동갱신이 멈췄습니다. 사이트는 마지막 정상 화면 그대로입니다."
             echo
             cat /tmp/check.txt 2>/dev/null || tail -2 _자동화/실행이력.txt
