@@ -4607,10 +4607,19 @@ def run(base, check_only=False, force=False, insecure=False):
     print('사규 자동갱신 — %s' % datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))
     print('폴더: %s' % base)
     print('알리오 조회 중...')
-    try:
-        alio = Alio(apba, rpt, insecure=insecure)
-        rules = alio.list_rules()
-    except Exception as e:
+    for turn in range(4):                     # 알리오는 잠깐씩 멎는 일이 잦다. 쉬었다 다시 건다
+        try:
+            alio = Alio(apba, rpt, insecure=insecure)
+            rules = alio.list_rules()
+            err = None
+            break
+        except Exception as e:
+            err = e
+            if turn < 3:
+                print('  응답 없음 — %d분 뒤 다시 시도 (%s)' % (turn + 1, str(e)[:60]))
+                time.sleep(60 * (turn + 1))
+    if err:
+        e = err
         msg = '알리오 조회 실패: %s' % (str(e)[:160],)
         print('[중단] %s' % msg)
         log(base, msg)
