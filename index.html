@@ -708,6 +708,9 @@ body.dark .tka-h b{color:#9dc0ea}
 .artbody .ln.mkln{display:flex;align-items:flex-start;text-indent:0}
 .artbody .ln.mkln>.mk{flex:0 0 auto;margin-right:.3em;white-space:pre}
 .artbody .ln.mkln>.tx{flex:1 1 auto;min-width:0}
+
+/* 신구대조표를 잠시 닫아 둔 규정의 표시 */
+.cmpbtn.cmpbtn-off{color:var(--ink-3);border-style:dashed;cursor:default;opacity:.75}
 </style>
 </head>
 <body>
@@ -1286,7 +1289,11 @@ function renderDoc(){
       '<button class="iconbtn dh-home" data-home="1" title="처음으로" aria-label="처음으로">',HOME_SVG,'</button>',
       esc(r0.reg),goLink(r0.reg),'</h2>',
     '<div class="m"><span class="m-t">전체 ',vs.length,'건 · 현행 ',esc((vs[0]||r0).date),'</span>',
-      (vs.length>1 ? '<button class="cmpbtn" data-diff="'+esc(r0.reg)+'">신구대조표</button>' : ''),
+      (vs.length>1
+        ? (diffOff(r0.reg)
+            ? '<span class="cmpbtn cmpbtn-off" title="본문이 대부분 표로 되어 있어 비교 방식을 손보는 중입니다">신구대조표 준비 중</span>'
+            : '<button class="cmpbtn" data-diff="'+esc(r0.reg)+'">신구대조표</button>')
+        : ''),
       '<span class="fxbox">',
         '<input id="fxq" type="text" placeholder="찾기 (Ctrl+F)" autocomplete="off" spellcheck="false" value="',esc(state.fx||''),'">',
         '<span class="fxn" id="fxn"></span>',
@@ -2030,9 +2037,18 @@ var diffState={reg:'',oi:1,ni:0,all:false};
 function kdate(d){ var p=String(d||'').split('-');
   return p.length===3 ? p[0]+'. '+(+p[1])+'. '+(+p[2])+'.' : String(d||''); }
 
+/* 신구대조표를 잠시 닫아 둔 규정.
+   본문이 거의 표로만 되어 있으면 표 안쪽까지 줄 단위로 짝지어야 하는데,
+   지금 비교 방식은 표를 글자 그대로 늘어놓아 바뀐 데를 찾을 수 없다.
+   고칠 때까지 잘못된 비교를 보여 주느니 막아 둔다. */
+var DIFF_OFF = ['예산집행지침'];
+
+function diffOff(reg){ return DIFF_OFF.indexOf(String(reg)) >= 0; }
+
 function openDiff(reg){
   var vs=(byReg[reg]||[]);
   if(vs.length<2){ toast('비교할 과거본이 없습니다'); return; }
+  if(diffOff(reg)){ toast('신구대조표 준비 중입니다'); return; }
   diffState.reg=reg;
   if(diffState.ni>=vs.length||diffState.oi>=vs.length){ diffState.ni=0; diffState.oi=1; }
   var el=$('#dlg');
