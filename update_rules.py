@@ -2905,7 +2905,7 @@ function kdate(d){ var p=String(d||'').split('-');
    본문이 거의 표로만 되어 있으면 표 안쪽까지 줄 단위로 짝지어야 하는데,
    지금 비교 방식은 표를 글자 그대로 늘어놓아 바뀐 데를 찾을 수 없다.
    고칠 때까지 잘못된 비교를 보여 주느니 막아 둔다. */
-var DIFF_OFF = [];
+var DIFF_OFF = ['예산집행지침'];
 
 function diffOff(reg){ return DIFF_OFF.indexOf(String(reg)) >= 0; }
 
