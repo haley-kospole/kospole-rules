@@ -494,9 +494,27 @@ def meta_from_name(fn):
 
 
 # 한글 전용 글꼴의 사용자 정의 영역(PUA) 글자. 유니코드에 짝이 없어 화면에서 네모로 뜬다.
-# 0xF000 은 말머리 기호, 0xF09E 는 가운뎃점으로 쓰인다. 나머지는 버린다.
-_PUA_MAP = {'\uf000': '\u00b7', '\uf09e': '\u00b7'}
-_PUA_ANY = re.compile(r'[\ue000-\uf8ff\ufffd]')
+# 기본 평면(U+E000~U+F8FF)뿐 아니라 15·16 보조 평면(U+F0000~)에도 들어 있다.
+# 보조 평면까지 봐야 한다는 것은 공개 프로젝트
+# Public-Regulation-MCP-Builder(koul777, MIT)의 mojibake 처리에서 확인했다.
+# 쓰임이 분명한 것만 제 글자로 바꾸고 나머지는 버린다.
+_PUA_MAP = {
+    '\uf000': '\u00b7',          # 말머리
+    '\uf09e': '\u00b7',          # 가운뎃점
+    '\U000f02ef': '\u00b7',      # 말머리 (예산집행지침 계열)
+    '\U000f02fa': '\u00b7',
+    '\U000f02fb': '\u00b7',
+    '\U000f02fc': '\u00b7',
+    '\U000f03da': '\u25a1',      # 체크 칸 □
+    '\U000f02b1': '\u2460',      # ①
+    '\U000f02b2': '\u2461',      # ②
+    '\U000f02b3': '\u2462',      # ③
+}
+_PUA_ANY = re.compile('[\ue000-\uf8ff\ufffd\U000f0000-\U000ffffd\U00100000-\U0010fffd]')
+
+# 가운뎃점 자리에 쓰인 다른 점들. 보기에도 어색하지만 검색이 더 문제다.
+# '행정·민사'로 찾으면 '행정⋅민사'가 안 걸린다. 한 글자로 모은다.
+_DOTS = re.compile('[\u2024\u2027\u22c5\u30fb]')
 
 
 # 줄 끝에 남은 공백. 끊긴 낱말을 이어 붙일 때 가운데에 끼어들어
@@ -510,6 +528,7 @@ def fix_glyphs(t):
     for a, b in _PUA_MAP.items():
         t = t.replace(a, b)
     t = _PUA_ANY.sub('', t)
+    t = _DOTS.sub('\u00b7', t)
     t = _TAIL_SP.sub('', t)          # 줄 끝 공백
     # 쪽바닥의 쪽수(- 12 -)는 신구대조표에서 '바뀐 조문'으로 잡히고 문장도 끊는다.
     return '\n'.join(l for l in t.split('\n') if not _PAGENO.match(l.strip()))
