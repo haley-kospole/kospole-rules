@@ -876,7 +876,12 @@ function indentBody(html){
       if(prevIdx >= 0 && lnW(prevPlain) >= FULL && !LN_END.test(prevPlain)){
         /* 낱말 사이에서 끊겼으면 빈칸을 넣고, 글자 사이에서 끊겼으면 그냥 붙인다 */
         (function(add, gap){
-          out[prevIdx] = out[prevIdx].replace(/<\/p>$/, function(){ return gap + add + '</p>'; });
+          /* 기호가 있는 줄은 <span class="tx"> 안에 넣어야 한다.
+             <p>가 flex 라서 밖에 두면 따로 떨어진 칸이 되어 두 단으로 갈라진다. */
+          var t = out[prevIdx];
+          out[prevIdx] = /<\/span><\/p>$/.test(t)
+            ? t.replace(/<\/span><\/p>$/, function(){ return gap + add + '</span></p>'; })
+            : t.replace(/<\/p>$/, function(){ return gap + add + '</p>'; });
         })(s, prevSp ? ' ' : '');
         prevPlain = plain; prevSp = endsSp;
         continue;
