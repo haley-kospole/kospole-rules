@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: rules-update
@@ -40,6 +41,12 @@ jobs:
             python update_rules.py .
           fi
 
+      - name: 올리기 전 점검
+        if: ${{ !inputs.rebuild }}
+        run: |
+          set -o pipefail
+          python update_rules.py . --점검 | tee /tmp/check.txt
+
       - name: 검색 페이지를 index.html 로
         run: |
           if [ -f 사규검색.html ]; then
@@ -58,3 +65,16 @@ jobs:
             git commit -m "사규 자동갱신 $(TZ=Asia/Seoul date +'%Y-%m-%d')"
             git push
           fi
+
+      - name: 실패하면 알림
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          { echo "오늘 자동갱신이 멈췄습니다. 사이트는 마지막 정상 화면 그대로입니다."
+            echo
+            cat /tmp/check.txt 2>/dev/null || tail -2 _자동화/실행이력.txt
+            echo
+            echo "실행 기록: $RUN"; } > /tmp/body.md
+          gh issue create --title "사규 자동갱신 실패 $(TZ=Asia/Seoul date +'%Y-%m-%d')" --body-file /tmp/body.md --assignee "$GITHUB_REPOSITORY_OWNER"
