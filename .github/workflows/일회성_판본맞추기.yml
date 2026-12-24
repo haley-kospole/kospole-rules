@@ -1,0 +1,58 @@
+name: 예산집행지침 판본 맞추기 (일회성)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  once:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet pdfplumber pypdf
+      - name: 2025년 판본 3개를 PDF에서 다시 변환
+        run: |
+          python - <<'PYEOF'
+          import importlib.util, urllib.request, os
+          spec = importlib.util.spec_from_file_location('ur', 'update_rules.py')
+          m = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(m)
+          UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          REF = 'https://www.alio.go.kr/item/itemOrganList.do?apbaId=C1410&reportFormRootNo=21110'
+          DIR = '_자동화/변환본/03. 예산·회계 관련 규정'
+          JOBS = [
+            ('234057', '예산집행지침(2025년도 4월 18일 제정).md'),
+            ('234058', '예산집행지침(2025년도 6월 24일 개정).md'),
+            ('234059', '2025년도 예산집행지침(2025년도 9월 30일 개정).md'),
+          ]
+          for no, name in JOBS:
+              req = urllib.request.Request('https://www.alio.go.kr/download/rulefiledown.json?fileNo=' + no)
+              req.add_header('User-Agent', UA)
+              req.add_header('Referer', REF)
+              open('tmp.pdf', 'wb').write(urllib.request.urlopen(req, timeout=120).read())
+              txt = m.pdf_to_text('tmp.pdf')
+              open(os.path.join(DIR, name), 'w', encoding='utf-8').write(txt + '\n')
+              print(name, '글자', len(txt), '표', txt.count('<table'))
+              os.remove('tmp.pdf')
+          PYEOF
+      - name: 화면 다시 만들기
+        run: |
+          python update_rules.py . --화면만
+          cp 사규검색.html index.html
+          rm -f 사규검색.html
+      - name: 커밋
+        run: |
+          git config user.name  "사규자동갱신"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "변경 없음"
+          else
+            git commit -m "예산집행지침 2025년 판본 3개 재변환 (pdfplumber)"
+            git push
+          fi
