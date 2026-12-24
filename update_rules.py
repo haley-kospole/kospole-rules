@@ -785,17 +785,23 @@ def build_index(src_root):
                 excluded.append({'reg': name, 'cat': cat, 'date': date, 'rev': kind,
                                  'why': '본문 텍스트를 추출하지 못함 (스캔 이미지 등)'})
                 continue
-            # 같은 규정·같은 시행일이 두 벌 이상이면 조문이 많은 쪽 하나만 쓴다.
+            # 같은 규정·같은 시행일이 두 벌 이상이면 알찬 쪽 하나만 쓴다.
             # 알리오에서 같은 문서를 이름만 달리해 다시 받아 오는 일이 있는데,
             # 그대로 두면 과거본이 현행으로 중복 집계된다.
+            #
+            # 고르는 기준은 항목 수가 아니라 (표가 살아 있는가, 본문이 긴가) 다.
+            # 표가 줄글로 풀어진 변환본은 줄이 잘게 쪼개져 항목 수만 늘기 때문에,
+            # 항목 수로 재면 망가진 쪽이 멀쩡한 쪽을 이긴다.
             key = (norm(name), date or '')
             rec = {'cat': cat, 'fn': fn, 'us': us, 'name': name,
                    'date': date, 'kind': kind}
+            rec['score'] = (1 if any('<table' in x['text'] for x in us) else 0,
+                            sum(len(x['text']) for x in us))
             old_rec = picked.get(key)
             if old_rec is None:
                 picked[key] = rec
                 order.append(key)
-            elif len(us) > len(old_rec['us']):
+            elif rec['score'] > old_rec['score']:
                 picked[key] = rec
 
     for key in order:
