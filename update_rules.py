@@ -524,11 +524,58 @@ _DOTS = re.compile('[\u2024\u2027\u22c5\u30fb]')
 _TAIL_SP = re.compile(r'[ \t\u00a0\u3000]+$', re.M)
 
 
+_TD = re.compile(r'<td>(.*?)</td>', re.S)
+_TR = re.compile(r'<tr>.*?</tr>', re.S)
+
+
+def _vhead_len(rows):
+    """세로로 쓰인 머리줄이 한 글자씩 분해된 덩어리의 줄 수. 아니면 0.
+
+    넓은 별표(세부전결기준 등)는 머리글자를 세로로 쓴다. PDF 에서는 글자마다
+    좌표가 따로라 '일/련/번/호' 가 네 줄로 흩어진다. 아래로 이어 붙이면
+    '일련번호' 가 된다. 본문 줄과 섞이면 안 되므로 조건을 좁게 잡는다."""
+    n = 0
+    for r in rows[:9]:
+        cs = [c.strip() for c in _TD.findall(r)]
+        if not cs or any(len(c) > 6 for c in cs):
+            break
+        n += 1
+    if n < 3 or len(rows) <= n:
+        return 0
+    grid = [[c.strip() for c in _TD.findall(r)] for r in rows[:n]]
+    w = max(len(g) for g in grid)
+    vcols = sum(1 for c in range(w)
+                if sum(1 for g in grid if c < len(g) and len(g[c]) == 1) >= 2)
+    if vcols < 2:
+        return 0
+    # 바로 아래에 진짜 본문 줄이 있어야 머리줄이라고 볼 수 있다
+    if not any(any(len(c.strip()) > 6 for c in _TD.findall(r)) for r in rows[n:n + 3]):
+        return 0
+    return n
+
+
+def fix_vtables(t):
+    """세로쓰기로 흩어진 표 머리줄을 한 줄로 모은다."""
+    def one(m):
+        tb = m.group(0)
+        rows = _TR.findall(tb)
+        n = _vhead_len(rows)
+        if not n:
+            return tb
+        grid = [[c.strip() for c in _TD.findall(r)] for r in rows[:n]]
+        w = max(len(g) for g in grid)
+        head = [''.join(g[c] for g in grid if c < len(g)) for c in range(w)]
+        line = '<tr>' + ''.join('<td>%s</td>' % h for h in head) + '</tr>'
+        return '<table>\n' + '\n'.join([line] + rows[n:]) + '\n</table>'
+    return re.sub(r'<table>.*?</table>', one, t, flags=re.S)
+
+
 def fix_glyphs(t):
     for a, b in _PUA_MAP.items():
         t = t.replace(a, b)
     t = _PUA_ANY.sub('', t)
     t = _DOTS.sub('\u00b7', t)
+    t = fix_vtables(t)
     t = _TAIL_SP.sub('', t)          # 줄 끝 공백
     # 쪽바닥의 쪽수(- 12 -)는 신구대조표에서 '바뀐 조문'으로 잡히고 문장도 끊는다.
     return '\n'.join(l for l in t.split('\n') if not _PAGENO.match(l.strip()))
@@ -848,6 +895,7 @@ def build_index(src_root):
     for r in regs:
         r['cur'] = (r['date'] == latest.get(r['reg'], r['date']))
         r['rkey'] = r['reg'] + ('|' + r['date'] if r['date'] else '')
+    mark_wide(all_units, regs)
     for i, u in enumerate(all_units):
         u['id'] = i
         u.pop('_buf', None)
@@ -1571,6 +1619,15 @@ body.dark .tka-h b{color:#9dc0ea}
 .cmp .t-cmp td.t-hot{background:var(--hl-bg,#fff3cd);font-weight:600}
 .cmp .t-cmp tr.t-del td{text-decoration:line-through;opacity:.65}
 .cmp .t-cmp tr.t-add td{background:var(--add-bg,#e7f5ec)}
+
+/* 가로로 넓은 별표가 있는 사규 안내 — 그 사규에만 붙는다 */
+.widenote{
+  margin:10px 0 0; padding:9px 12px;
+  font-size:13px; line-height:1.55; color:var(--ink-2);
+  background:var(--warn-bg); border:1px solid var(--line);
+  border-radius:8px;
+}
+.widenote .go{ font-size:13px; }
 """
 
 _JS = r"""(function(){
@@ -2119,6 +2176,13 @@ function renderDoc(){
         (fromMap ? '현황판으로 돌아갑니다' : (state.q ? '검색 결과로 돌아갑니다' : '규정 목록으로 돌아갑니다')),
         '">&#8249;&nbsp;', (fromMap ? '현황판으로' : '목록으로'), '</button>',
     '</div></div>');
+  /* 가로로 넓은 별표가 있는 사규에만 붙인다. 깨진 것으로 오해하지 않도록. */
+  var rv=null;
+  for(var wi=0; wi<REGS.length; wi++){ if(REGS[wi].rkey===state.reg){ rv=REGS[wi]; break; } }
+  if(rv && rv.wide){
+    h.push('<p class="widenote">가로로 넓은 표(',rv.wide,'칸)가 있어 좁은 화면에서는 줄이 어긋나 보일 수 있습니다. ',
+           '정확한 표는 ', goLink(r0.reg, '알리오 원문'), '에서 확인하세요.</p>');
+  }
   h.push('</div>');                      /* doc-top 끝 — 표 위까지만 고정한다 */
 
   /* 게시판 — 과거 버전까지 */
@@ -4003,6 +4067,35 @@ def attach_alio(base, data):
         if hit:
             r['alio'] = BOARD.format(rpt=rpt, apba=apba, idx=hit[0], bt=hit[1])
     return data
+
+
+WIDE_COLS = 10      # 폰 화면에서 줄이 어긋나기 시작하는 열 수
+
+
+def mark_wide(units, regs):
+    """가로로 넓은 표가 있는 판본에 표시를 남긴다.
+
+    전결기준표·여비 지급표처럼 열이 열 개를 넘는 별표는 어떤 변환기를 써도
+    좁은 화면에 그대로 담기지 않는다. 깨진 것으로 오해하지 않도록
+    그 판본에만 안내를 띄우려는 것이다."""
+    wide = {}
+    for u in units:
+        t = u.get('text') or ''
+        if '<table' not in t:
+            continue
+        w = 0
+        for tb in re.findall(r'<table>.*?</table>', t, re.S):
+            for tr in re.findall(r'<tr>.*?</tr>', tb, re.S):
+                c = tr.count('<td>')
+                if c > w:
+                    w = c
+        k = u.get('rkey')
+        if w > wide.get(k, 0):
+            wide[k] = w
+    for r in regs:
+        w = wide.get(r.get('rkey'), 0)
+        if w >= WIDE_COLS:
+            r['wide'] = w
 
 
 def canonize(base, data):
