@@ -393,16 +393,35 @@ def hwpx_to_text(path):
 
 
 # ---- .pdf ----
-PDF_VER = 2          # 추출기를 크게 고치면 올린다. PDF 뿐인 규정은 원본을 다시 받아 새로 읽는다.
+PDF_VER = 3          # 추출기를 크게 고치면 올린다. PDF 뿐인 규정은 원본을 다시 받아 새로 읽는다.
 
 _MARK = re.compile(r'^\s*(?:[\u3141\u25a1\u25a0\u3147\u25cb\u25cf\u25e6\u25aa\u00b7\u2022\u2024\u2027\u22c5\u203b*※<\[(（〈【-]'
                    r'|[\u2460-\u2473\u2160-\u216b\ue000-\uf8ff\U000f0000-\U0010ffff]'
-                   r'|제\s*\d+\s*[조장절관]|\d{1,2}\s*[.)]|[가-힣]\s*[.)]\s|부\s*칙)')
+                   r'|제\s*\d+\s*조(?:\s*의\s*\d+)?\s*(?:[(（][^)）]*[)）](?!\s*(?:에|의|를|을|와|과|및|부터|까지|내지|또는))|삭\s*제)'
+                   r'|제\s*\d+\s*[장절관](?:\s|$)|\d{1,2}\s*[.)]|[가-힣]\s*[.)]\s|부\s*칙)')
+
+
+def _pdf_words(ln, size):
+    """한 줄의 글자를 이어 낱말로. 자간을 좁힌 글은 빈칸도 좁아서 고정된 폭으로는 못 가린다.
+    그 줄 글자들의 보통 간격보다 눈에 띄게 벌어진 곳을 빈칸으로 본다."""
+    gaps = sorted(b['x0'] - a['x1'] for a, b in zip(ln, ln[1:]) if a['text'].strip() and b['text'].strip())
+    mid = min(gaps[len(gaps) // 2], 0) if gaps else 0
+    if len(gaps) < 4:
+        mid = max(mid, -.1 * size)
+    out, last = [], None
+    for c in ln:
+        if last is not None and c['x0'] - last['x1'] > mid + .18 * size:
+            out.append(' ')
+        out.append(c['text']); last = c
+    txt = ' '.join(''.join(out).split())
+    txt = re.sub('gfedcb?', '□', txt)          # 한글 양식의 선택 상자
+    # 가운뎃점이 PDF 로 넘어오며 엉뚱한 글자(ž, ᆞ, ･)로 바뀐 것
+    return re.sub('(?<=[가-힣])[\u017e\u119e\uff65](?=[가-힣])', '·', txt)
 
 
 def _pdf_lines(chars):
     """글자 목록을 줄로 묶는다. [(글, 왼쪽, 오른쪽, 위, 글자크기, 빈칸으로 끝났나)]"""
-    from pdfplumber.utils import cluster_objects, extract_text
+    from pdfplumber.utils import cluster_objects
     out = []
     cs = [c for c in chars if c['text']]
     if not cs:
@@ -412,8 +431,8 @@ def _pdf_lines(chars):
         ink = [c for c in ln if c['text'].strip()]
         if not ink:
             continue
-        txt = ' '.join(extract_text(ln, y_tolerance=50).split())
         size = sorted(c['size'] for c in ink)[len(ink) // 2]
+        txt = _pdf_words(ln, size)
         out.append((txt, ink[0]['x0'], ink[-1]['x1'], min(c['top'] for c in ink), size,
                     ln[-1] is not ink[-1]))
     out.sort(key=lambda t: t[3])
@@ -441,11 +460,13 @@ def _pdf_glue(a, b, spaced):
     if spaced or not a or not b:
         return ' '
     x, y = a.split()[-1], b.split()[0]
+    if re.fullmatch(r'[\d.,%]+', x) and re.fullmatch(r'[\d.,%]+', y) and y[0].isdigit():
+        return ' '                            # 숫자 두 줄은 서로 다른 값이다. 붙이면 없는 숫자가 된다
     if (x, y) in _KNOWN['p'] and (x + y) not in _KNOWN['w']:
         return ' '
     if (x + y) in _KNOWN['w'] and (x, y) not in _KNOWN['p']:
         return ''
-    if _VOC.get(x + y) or _JOSA.match(y):
+    if _VOC.get(x + y) or _JOSA.match(y) or re.match(r'다[.),]', y):
         g = ''
     elif x[-1] in ',.:;)' or y[0] in '(\u2018\u201c\u300c' or x.isdigit() is False and y[0].isdigit() and not x[0].isdigit():
         g = ' '
@@ -459,6 +480,24 @@ def _pdf_full(l, right, left):
     return l[2] >= right - 1.6 * l[4] and l[1] - left <= max(24, .25 * (right - left))
 
 
+_HEADLINE = re.compile(r'^\s*[\[(（<〈]\s*(?:별표|별지|서식)[^\])）>〉]*[\])）>〉]')
+_TAILJOSA = re.compile(r'^(?:에|의|를|을|와|과|로|으로|및|는|은|또는|부터|까지|에서|에는|에도|에게|로서|으로서)(?:\s|,|$)|.*다\.\s*$')
+
+
+def _pdf_newpara(txt):
+    """이 줄이 새 문단의 첫 줄인가. 문장 가운데서 넘어온 '[별지 제1호 서식]에 따라' 는 아니다."""
+    m = _HEADLINE.match(txt)
+    if m:
+        return not _TAILJOSA.match(txt[m.end():].strip())
+    return bool(_MARK.match(txt))
+
+
+def _pdf_titled(txt):
+    """'[별지 제15호서식] 표창장' 처럼 제목까지 다 나온 줄. 뒤에 본문을 이어 붙이지 않는다."""
+    m = _HEADLINE.match(txt)
+    return bool(m and txt[m.end():].strip())
+
+
 def _pdf_join(lines, right):
     """오른쪽 끝까지 찬 줄은 다음 줄과 한 문단이다. 낱말 가운데서 끊겼는지는
     줄 끝에 빈칸 글자가 찍혀 있는지로 안다."""
@@ -467,7 +506,7 @@ def _pdf_join(lines, right):
     left = min([l[1] for l in lines] or [0])
     for ln in lines:
         txt = ln[0]
-        if prev and _pdf_full(prev, right, left) and not _MARK.match(txt):
+        if prev and _pdf_full(prev, right, left) and not _pdf_newpara(txt) and not _pdf_titled(prev[0]):
             out[-1] += _pdf_glue(out[-1], txt, prev[5]) + txt
         else:
             out.append(txt)
@@ -478,6 +517,23 @@ def _pdf_join(lines, right):
 def _pdf_rules(pg):
     """표의 선. 점선은 0.5pt 짜리 조각 수백 개로 그려져 있어 이어 붙여야 선이 된다."""
     got = {'h': [], 'v': []}
+    # 글자 뒤에 깔린 흰 바탕과 형광펜은 표의 선이 아니다. 회색 상자를 나란히 놓아 만든 표는 살린다
+    pg_w = pg.width
+
+    def back(o):
+        w, h = o['x1'] - o['x0'], o['bottom'] - o['top']
+        if o['object_type'] != 'rect' or o.get('stroke'):
+            return False
+        if o['x0'] < -5 or o['x1'] > float(pg_w) + 5:
+            return True                       # 그라데이션 제목 상자. 종이 밖까지 띠로 칠한다
+        if min(w, h) <= 3:
+            return False
+        c = o.get('non_stroking_color')
+        c = tuple(c) if isinstance(c, (list, tuple)) else (c,)
+        c = [x for x in c if isinstance(x, (int, float))]
+        white = bool(c) and (max(c) < .01 if len(c) == 4 else min(c) > .99)
+        return white or h < 16
+    pg = pg.filter(lambda o: not back(o))
     for e in pg.edges:
         o = e.get('orientation')
         if o not in got:
@@ -504,6 +560,20 @@ def _pdf_rules(pg):
                     cur = [a, b]
             if cur and cur[1] - cur[0] >= 6:
                 out[o].append((pos, cur[0], cur[1]))
+    # 관공서 서식은 왼쪽·오른쪽 테두리를 긋지 않는다. 폭이 같은 가로선 두 개 사이에
+    # 거기 닿는 세로선이 있으면 옆이 트인 표의 행이므로 양옆을 막아 준다.
+    side = []
+    hs = sorted(out['h'])
+    for i, (p, a, b) in enumerate(hs):
+        if b - a < .3 * float(pg.width):
+            continue
+        q = next((x[0] for x in hs[i + 1:] if abs(x[1] - a) < 3 and abs(x[2] - b) < 3 and x[0] - p > 6), None)
+        if q and any(p + 3 < z < q - 3 and l < a + 3 and r > b - 3 for z, l, r in hs):
+            continue                          # 사이에 더 넓은 선이 있으면 서로 다른 표의 선이다
+        if q and any(a + 12 < x < b - 12 and (abs(t - p) < 3 or abs(z - q) < 3 or (t < p + 3 and z > q - 3))
+                     and min(z, q) - max(t, p) > 5 for x, t, z in out['v']):
+            side += [(a, p, q), (b, p, q)]
+    out['v'] += side
     H = [{'object_type': 'line', 'orientation': 'h', 'x0': a, 'x1': b, 'top': p, 'bottom': p,
           'width': b - a, 'height': 0} for p, a, b in out['h']]
     V = [{'object_type': 'line', 'orientation': 'v', 'x0': p, 'x1': p, 'top': a, 'bottom': b,
@@ -523,6 +593,10 @@ def _pdf_edges(vals, tol=2.5):
 
 def _pdf_near(es, v):
     return min(range(len(es)), key=lambda i: abs(es[i] - v))
+
+
+_BUL = re.compile(r'\s*[◦○●•ㅇ□■▪·∙※＊*-]\s*\S')
+_ENUM = re.compile(r'\s*(?:[가나다라마바사아자차카타파하]\.|\d{1,2}[.)]|[①-⑳])\s*\S')
 
 
 def _pdf_grid(boxes, chars):
@@ -553,7 +627,7 @@ def _pdf_grid(boxes, chars):
         return [(l, cells[0][4][2] - 4) for l in cells[0][5]], used
 
     # 가로줄을 안 그은 행: 옆 칸끼리 글줄 높이가 똑같이 맞으면 줄마다 한 행으로 본다
-    cut = {}
+    cut, edge = {}, {}
     for r in range(len(ys) - 1):
         band = [ce for ce in cells if ce[0] == r and ce[2] == r + 1 and ce[5]]
         multi = [ce for ce in band if len(ce[5]) >= 2]
@@ -562,12 +636,28 @@ def _pdf_grid(boxes, chars):
         tops = [[l[3] + l[4] / 2 for l in ce[5]] for ce in multi]
         base = max(tops, key=len)
         ok = all(all(min(abs(t - u) for u in base) < 4 for t in tp) for tp in tops)
-        full = sum(1 for ce in multi for l in ce[5][:-1] if l[2] >= ce[4][2] - 1.6 * l[4])
+        full = sum(1 for ce in multi for l in ce[5][:-1] if l[2] >= ce[4][2] - 1.6 * l[4]
+                   and not re.fullmatch(r'[\d\s.,%~-]+', l[0]))
+        # 첫 줄에만 말머리가 있으면 그 칸은 한 문장이 여러 줄로 넘어간 것이다
+        if any(_BUL.match(ce[5][0][0]) and not any(_BUL.match(l[0]) for l in ce[5][1:]) for ce in multi):
+            ok = False
         tot = sum(len(ce[5]) - 1 for ce in multi)
         shared = sum(1 for u in base if sum(any(abs(u - t) < 4 for t in tp) for tp in tops) >= 2)
         short = all(len(l[0]) == 1 for ce in multi for l in ce[5])
         if ok and not short and full <= tot * .4 and shared >= len(base) * .7:
             cut[r] = base
+            continue
+        # 왼쪽 칸이 '가. 나. 다.' 목록이고 옆 칸들이 그 개수만큼 한 줄씩 있으면 항목마다 한 행이다
+        # (징계양정기준처럼 항목 글이 두세 줄이라 높이가 서로 안 맞는 표)
+        key = min(multi, key=lambda ce: ce[1])
+        st = [i for i, l in enumerate(key[5]) if _ENUM.match(l[0])]
+        oth = [ce for ce in multi if ce is not key]
+        if len(st) >= 2 and st[0] == 0 and all(len(ce[5]) == len(st) for ce in oth) \
+                and not any(_ENUM.match(l[0]) for ce in oth for l in ce[5]):
+            ed = [key[5][i][3] - 3 for i in st]
+            at = lambda l: sum(l[3] + l[4] / 2 >= e for e in ed) - 1
+            if all([at(l) for l in ce[5]] == list(range(len(st))) for ce in oth):
+                cut[r], edge[r] = [e + 3 for e in ed], ed
     rowat, n = {}, 0
     for r in range(len(ys) - 1):
         rowat[r] = n
@@ -584,11 +674,15 @@ def _pdf_grid(boxes, chars):
         if r1 == r0 + 1 and r0 in cut and len(ls) != 0 and any(
                 True for _ in ls):
             base = cut[r0]
-            if len(ls) == 1 and all(abs(ls[0][3] + ls[0][4] / 2 - u) >= 4 for u in base[:1] + base[-1:]):
+            if r0 not in edge and len(ls) == 1 and all(abs(ls[0][3] + ls[0][4] / 2 - u) >= 4 for u in base[:1] + base[-1:]):
                 fin.append((rowat[r0], c0, len(base), c1 - c0, ls[0][0]))
                 done |= {(r, c) for r in range(rowat[r0], rowat[r1]) for c in range(c0, c1)}
                 continue
             for k, u in enumerate(base):
+                if r0 in edge:
+                    t = cell_text([l for l in ls if max(0, sum(l[3] + l[4] / 2 >= e for e in edge[r0]) - 1) == k], b)
+                    fin.append((rowat[r0] + k, c0, 1, c1 - c0, t))
+                    continue
                 t = ' '.join(l[0] for l in ls if min(range(len(base)), key=lambda q: abs(base[q] - l[3] - l[4] / 2)) == k)
                 fin.append((rowat[r0] + k, c0, 1, c1 - c0, t))
         else:
@@ -638,11 +732,26 @@ def _pdf_groups(cells):
     return sorted(out, key=area)              # 안쪽 표가 제 글자를 먼저 가져간다
 
 
+def _pdf_foot(pg, body):
+    """쪽 아래 짧은 줄 밑의 작은 글씨는 각주다. 본문 문장이 다음 쪽으로 이어질 때
+    그 사이에 끼어들지 않게 따로 뺀다."""
+    if len(body) < 4:
+        return body, []
+    size = sorted(l[4] for l in body)[len(body) // 2]
+    for o in pg.lines + pg.rects:
+        if o['bottom'] - o['top'] < 2 and 90 < o['x1'] - o['x0'] < 220 and o['top'] > pg.height * .5:
+            low = [l for l in body if l[3] > o['top'] - 2]
+            if low and all(l[4] < size - 1 for l in low):
+                return [l for l in body if l not in low], \
+                    _pdf_join(low, max(l[2] for l in low))
+    return body, []
+
+
 def _pdfplumber_text(path):
     """PDF 의 표를 선 그대로 읽는다. 칸 합치기까지 살아난다.
     글자는 칸 아니면 본문 어느 한쪽에 반드시 들어가므로 빠지는 글자가 없다."""
     import pdfplumber
-    out, prev = [], None          # prev: 앞 본문 줄 (쪽을 넘어 이어질 수 있다)
+    out, prev, notes = [], None, []   # prev: 앞 본문 줄 (쪽을 넘어 이어질 수 있다), notes: 각주
     with pdfplumber.open(path) as pdf:
         _VOC.clear()
         for pg in pdf.pages:
@@ -671,19 +780,22 @@ def _pdfplumber_text(path):
                     items.append((min(b[1] for b in boxes), 'T', html, 0))
             body = _pdf_lines([c for i, c in enumerate(chars) if i not in used])
             body = [l for l in body if not _PAGENO.match(l[0])]
+            body, foot = _pdf_foot(pg, body)
             right = sorted(l[2] for l in body)[int(len(body) * .9)] if body else 0
             left = min([l[1] for l in body] or [0])
             items += [(l[3], 'L', l, right) for l in body if not _PAGENO.match(l[0])]
             for _, k, v, rt in sorted(items, key=lambda z: z[0]):
                 if k == 'T':
-                    out.append(v); prev = None
+                    out += notes + [v]; prev = None; notes = []
                     continue
-                if prev and _pdf_full(prev[0], prev[1], prev[2]) and not _MARK.match(v[0]):
+                if prev and _pdf_full(prev[0], prev[1], prev[2]) and not _pdf_newpara(v[0]) \
+                        and not _pdf_titled(prev[0][0]):
                     out[-1] += _pdf_glue(out[-1], v[0], prev[0][5]) + v[0]
                 else:
-                    out.append(v[0])
+                    out += notes + [v[0]]; notes = []
                 prev = (v, rt, left if rt == right else v[1])
-    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
+            notes += foot
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out + notes)).strip()
 
 
 def pdf_to_text(path):
@@ -729,7 +841,7 @@ def meta_from_name(fn):
         date = f"{y}-{int(mo):02d}-{int(d):02d}"
     else:
         date, kind = '', ''
-    name = RE_DATE.sub('', base).replace('_한국스포츠레저(주)', '').strip(' ()')
+    name = RE_DATE.sub('', base).replace('_PDF본', '').replace('_한국스포츠레저(주)', '').strip(' ()')
     name = re.sub(r'\s{2,}', ' ', name)
     return name, date, kind
 
@@ -779,6 +891,20 @@ _HEAD_ROW = re.compile(
     r'^(<table>\n)?<tr><td[^>]*>\s*([\[(\uff08<\u3008]\s*(?:별표|별지|서식)[^<\n]{0,70})</td>((?:<td[^>]*></td>)*)</tr>\n', re.M)
 
 
+def drop_repeat(t):
+    """규정 전문이 끝난 뒤 같은 전문이 통째로 한 번 더 들어 있는 한글 파일이 있다.
+    화면에는 보이지 않는 사본이므로 뒤엣것을 버린다. 글자가 같을 때만 버린다."""
+    m = [x.start() for x in re.finditer(r'^[ \t]*제\s*1\s*조\s*[(（]목\s*적[)）]', t, re.M)]
+    if len(m) != 2:
+        return t
+    sq = lambda x: re.sub(r'<[^>]+>|[\W_]', '', x)
+    a, b = sq(t[:m[1]]), sq(t[m[1]:])
+    if len(b) < 1000 or b[:1000] not in a or b[-200:] not in a:
+        return t
+    cut = t.rfind('</table>', 0, m[1])
+    return t[:cut + 8] if cut > 0 and m[1] - cut < 300 else t[:m[1]]
+
+
 def drop_echo(t):
     """칸 안에 든 표는 hwpx 에서 '표' 와 '그 글자만 이어 쓴 줄' 로 두 번 나온다. 뒤엣것을 지운다."""
     out, i, depth = [], 0, 0
@@ -810,8 +936,21 @@ def lift_heads(t):
                          else '</table>\n' + m.group(2) + '\n<table>\n', t)
 
 
+def _real_art(m, ln, cur, mode):
+    """'제20조' 로 시작하는 줄이 정말 조문의 첫 줄인가.
+    문장이 '…법률 / 제20조에 따라…' 로 넘어온 것을 새 조문으로 보면 없는 조문이 생긴다."""
+    rest = ln[m.end():].strip()
+    if m.group(3) is None and rest and not re.match(r'삭\s*제|[<\[(①]', rest):
+        prev = cur.get('no') if cur and cur['kind'] in ('조문', '부칙') else 0
+        near = (prev or 0) <= int(m.group(1)) <= (prev or 0) + 1
+        return near and not re.match(r'(?:에|의|를|을|와|과|및|부터|까지|제|내지|또는|,|·)', rest)
+    if m.group(3) is not None and re.match(r'(?:에|의|를|을|와|과|및|내지|또는)\s', rest):
+        return False
+    return True
+
+
 def parse(path, category):
-    raw = lift_heads(drop_echo(fix_glyphs(open(path, encoding='utf-8').read())))
+    raw = lift_heads(drop_repeat(drop_echo(fix_glyphs(open(path, encoding='utf-8').read()))))
     raw = raw.split('## [문서에 남아 있는 메모')[0]          # 공유용: 메모 제거
     raw = raw.split('## [문서 내 메모')[0]
     raw = re.sub(r'[ \t]*<!--.*?-->[ \t]*\n?', '', raw, flags=re.S)   # 변환 흔적 주석 제거
@@ -832,7 +971,7 @@ def parse(path, category):
 
     for ln in lines:
         m = RE_ATT.match(ln)
-        if m:
+        if m and not _TAILJOSA.match(m.group(3).strip()):
             flush()
             mode = '별표'
             label = (m.group(1) + ' ' + m.group(2)).strip()
@@ -851,7 +990,7 @@ def parse(path, category):
             chapter = re.sub(r'\s{2,}', ' ', chapter)
             continue
         ma = RE_ART.match(ln)
-        if ma and mode in ('본칙', '부칙'):
+        if ma and mode in ('본칙', '부칙') and _real_art(ma, ln, cur, mode):
             flush()
             cur = {'kind': '조문' if mode == '본칙' else '부칙',
                    'no': int(ma.group(1)),
@@ -4375,8 +4514,7 @@ def convert_all(base, verbose=True):
             continue
         try:
             # 확장자가 아니라 파일 앞머리를 보고 고른다.
-            # 알리오가 PDF 를 .hwp / .hwpx 이름으로 올리는 일이 잦은데,
-            # 이름만 믿으면 한글 리더가 조용히 실패하고 본문이 통째로 빈다.
+            # 이름과 속이 다른 파일이 오면 한글 리더가 조용히 실패하고 본문이 통째로 빈다.
             txt = pick_reader(path, fn)
             if not (txt or '').strip():
                 # 글자가 없는 스캔 문서. 빈 파일은 만들지 않는다.
@@ -4389,9 +4527,11 @@ def convert_all(base, verbose=True):
             rel = '%s/%s.md' % (cat, os.path.splitext(fn)[0])
             is_pdf = sniff(path) == 'pdf'
             if is_pdf and origin.get(rel) == '한글' and os.path.exists(outp):
-                print('  [그대로 둠] %s — 한글 변환본이 있어 PDF 로 바꾸지 않음' % fn[:48])
-                new_cache[key] = sig
-                continue
+                # PDF 에서 뽑은 것은 옆에 따로 둔다. 다음 개정이 PDF 로만 올라오면
+                # 신구대조표는 PDF 끼리 견줘야 바뀌지 않은 곳이 뜨지 않는다.
+                rel = rel[:-3] + '_PDF본.md'
+                outp = outp[:-3] + '_PDF본.md'
+                print('  [따로 둠] %s — 한글 변환본은 그대로 두고 PDF본은 비교용으로 둠' % fn[:48])
             os.makedirs(os.path.dirname(outp), exist_ok=True)
             open(outp, 'w', encoding='utf-8').write(txt)
             origin[rel] = 'PDF%d' % PDF_VER if is_pdf else '한글'
@@ -4553,10 +4693,13 @@ def run_html_only(base):
     return 0
 
 
-def _page_stats(path):
+def _page_data(path):
     s = open(path, encoding='utf-8').read()
     m = re.search(r'var DATA\s*=\s*', s)
-    d = json.JSONDecoder().raw_decode(s[m.end():])[0]
+    return json.JSONDecoder().raw_decode(s[m.end():])[0]
+
+
+def _page_stats(d):
     st = {}
     for r in d['regs']:
         st[r['rkey']] = {'reg': r['reg'], 'cur': r['cur'], 'len': 0, 'cell': 0}
@@ -4568,25 +4711,99 @@ def _page_stats(path):
     return st
 
 
+def _fam(reg):
+    return norm(re.sub(r'^\d{4}년도\s*', '', reg))
+
+
+def _new_version_check(d_old, d_new):
+    """처음 올라온 판본은 견줄 같은 판본이 없다. 바로 앞 판본과 견주고, 조문 번호가 이어지는지 본다.
+    (멈출 일, 올리되 사람이 볼 일) 을 돌려준다."""
+    stop, look = [], []
+    had = {r['rkey'] for r in d_old['regs']}
+    had |= {(_fam(r['reg']), r['date']) for r in d_old['regs']}
+    un = {}
+    for u in d_new['units']:
+        un.setdefault(u['rkey'], []).append(u)
+    ink = lambda us: sum(len(re.sub(r'<[^>]+>|\s', '', u['text'])) for u in us)
+    cell = lambda us: sum(len(re.findall(r'<td[^>]*>[^<\s]', u['text'])) for u in us)
+    art = lambda us: [(int(m.group(1)), int(m.group(2) or 0)) for m in
+                      (re.match(r'제\s*(\d+)조(?:의\s*(\d+))?', u['label']) for u in us
+                       if u['kind'] == '조문') if m]
+    for r in d_new['regs']:
+        if r['rkey'] in had or (_fam(r['reg']), r['date']) in had:
+            continue
+        who = '%s (%s %s)' % (r['reg'], r['date'], r.get('rev') or '')
+        us = un.get(r['rkey'], [])
+        seen, no = set(), art(us)
+        dup = [x for x in no if x in seen or seen.add(x)]
+        back = [b for a, b in zip(no, no[1:]) if b < a]
+        nums = sorted({x[0] for x in no})
+        hole = [n for n in range(1, nums[-1]) if n not in nums] if nums else []
+        fmt = lambda xs: ', '.join('제%d조%s' % (x[0], '의%d' % x[1] if x[1] else '') for x in xs[:5])
+        if dup or back:
+            look.append('%s — 조문 번호가 겹치거나 거꾸로 감: %s' % (who, fmt(dup or back)))
+        if hole:
+            look.append('%s — 빠진 조문 번호: %s' % (who, fmt([(n, 0) for n in hole])))
+        junk = len(re.findall(r'\(cid:\d+\)|[\ufffd\ue000-\uf8ff]', ' '.join(u['text'] for u in us)))
+        if junk > 5:
+            look.append('%s — 읽지 못한 글자 %d개' % (who, junk))
+        td = re.findall(r'<td[^>]*>([^<]*)</td>', ' '.join(u['text'] for u in us))
+        td = [x.strip() for x in td if x.strip()]
+        if len(td) >= 40 and sum(bool(re.fullmatch('[가-힣]', x)) for x in td) > .4 * len(td):
+            look.append('%s — 표가 한 글자씩 쪼개진 것 같음' % who)
+        prev = [x for x in d_new['regs'] if _fam(x['reg']) == _fam(r['reg']) and x['date'] < r['date']]
+        if not prev:
+            continue
+        ps = un.get(max(prev, key=lambda x: x['date'])['rkey'], [])
+        li, lj, ci, cj = ink(ps), ink(us), cell(ps), cell(us)
+        whole = '전' in (r.get('rev') or '')              # 전부개정·전문개정은 크게 달라질 수 있다
+        if lj < li * .5:
+            (look if whole else stop).append('%s — 앞 판본보다 글자가 절반 아래로 줄어듦 (%d → %d)' % (who, li, lj))
+        elif lj < li * .8 or lj > li * 1.6:
+            look.append('%s — 앞 판본과 분량 차이가 큼 (%d → %d)' % (who, li, lj))
+        if ci >= 20 and cj < ci * .3:
+            (look if whole else stop).append('%s — 앞 판본보다 표 칸이 크게 줄어듦 (%d → %d)' % (who, ci, cj))
+        if not whole:
+            pa = {re.sub(r'\W', '', u['label']) for u in ps if u['kind'] == '조문'}
+            na = {re.sub(r'\W', '', u['label']) for u in us if u['kind'] == '조문'}
+            if len(pa) >= 8 and len(pa - na) > .4 * len(pa):
+                look.append('%s — 앞 판본 조문 %d개 가운데 %d개가 안 보임' % (who, len(pa), len(pa - na)))
+    old_ex = {(x['reg'], x['date']) for x in d_old.get('excluded') or []}
+    for x in d_new.get('excluded') or []:
+        if (x['reg'], x['date']) not in old_ex:
+            look.append('%s (%s) — 글자를 읽을 수 없는 파일(스캔본)이라 싣지 못함. 지금은 앞 판본이 보임'
+                        % (x['reg'], x['date']))
+    return stop, look
+
+
 def run_check(base):
     """올리기 전 점검. 지금 사이트(index.html)보다 나빠졌으면 멈춘다.
-    규정이 사라지거나, 같은 판본의 글자·표 칸이 뭉텅이로 줄면 변환이 깨진 것이다."""
+    규정이 사라지거나, 같은 판본의 글자·표 칸이 뭉텅이로 줄면 변환이 깨진 것이다.
+    멈출 정도는 아니어도 사람이 볼 것이 있으면 [확인 필요] 로 적는다."""
     old, new = os.path.join(base, 'index.html'), os.path.join(base, '사규검색.html')
     if not (os.path.exists(old) and os.path.exists(new)):
         print('점검할 화면이 없습니다.')
         return 0
-    a, b, bad = _page_stats(old), _page_stats(new), []
+    da, db = _page_data(old), _page_data(new)
+    a, b = _page_stats(da), _page_stats(db)
+    bad, look = _new_version_check(da, db)
+    # 새 판본이 PDF 로만 오면 과거본도 PDF 에서 뽑은 것으로 바꿔 견준다. 표 칸 수가 조금 달라지는 것은 정상이다
+    fresh = {_fam(r['reg']) for r in db['regs'] if r['rkey'] not in a}
     for k, v in a.items():
         w = b.get(k)
         if not w:
             bad.append('%s — 판본이 사라짐' % k)
         elif w['len'] < v['len'] * .85:
-            bad.append('%s — 글자가 %d → %d 로 줄어듦' % (k, v['len'], w['len']))
+            (look if _fam(v['reg']) in fresh and w['len'] > v['len'] * .6 else bad).append(
+                '%s — 글자가 %d → %d 로 줄어듦' % (k, v['len'], w['len']))
         elif v['cell'] >= 20 and w['cell'] < v['cell'] * .3:
-            bad.append('%s — 표 칸이 %d → %d 로 줄어듦' % (k, v['cell'], w['cell']))
+            (look if _fam(v['reg']) in fresh else bad).append(
+                '%s — 표 칸이 %d → %d 로 줄어듦' % (k, v['cell'], w['cell']))
     for k, w in b.items():
         if w['len'] < 200 and a.get(k, {'len': 999})['len'] >= 200:
             bad.append('%s — 본문이 거의 비어 있음' % k)
+    for x in look:
+        print('[확인 필요] ' + x)
     if bad:
         print('[점검 실패] 화면을 올리지 않습니다.')
         for x in bad:

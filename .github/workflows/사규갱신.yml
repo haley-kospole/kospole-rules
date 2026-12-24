@@ -67,6 +67,17 @@ jobs:
             git push
           fi
 
+      - name: 올렸지만 사람이 볼 것이 있으면 알림
+        if: ${{ success() && !inputs.rebuild }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -q '확인 필요' /tmp/check.txt 2>/dev/null || exit 0
+          { echo "새로 올라온 사규는 사이트에 실었습니다. 다만 아래는 원문과 한 번 견줘 보세요."
+            echo
+            grep '확인 필요' /tmp/check.txt; } > /tmp/look.md
+          gh issue create --title "사규 확인 필요 $(TZ=Asia/Seoul date +'%Y-%m-%d')" --body-file /tmp/look.md --assignee "$GITHUB_REPOSITORY_OWNER"
+
       - name: 실패하면 알림
         if: failure()
         env:
