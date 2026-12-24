@@ -3888,6 +3888,44 @@ def scan_sources(base):
     return out
 
 
+def sniff(path):
+    """파일 앞머리로 진짜 형식을 알아낸다. 이름은 믿지 않는다."""
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(8)
+    except Exception:
+        return ''
+    if head[:4] == b'%PDF':
+        return 'pdf'
+    if head[:2] == b'PK':
+        return 'hwpx'                       # 압축 XML (hwpx / hwtx)
+    if head == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':
+        return 'hwp'                        # OLE 복합문서 (한글 5.0)
+    return ''
+
+
+def pick_reader(path, fn):
+    """내용으로 고른 리더로 읽고, 어긋나면 확장자 쪽으로 한 번 더 시도한다."""
+    kind = sniff(path)
+    ext = os.path.splitext(fn)[1].lower()
+    guess = 'hwpx' if ext in ('.hwpx', '.hwtx') else 'hwp' if ext == '.hwp' else 'pdf'
+    tries = [kind] if kind else []
+    if guess not in tries:
+        tries.append(guess)
+    last = None
+    for k in tries:
+        try:
+            txt = hwpx_to_text(path) if k == 'hwpx' else \
+                  hwp_to_text(path) if k == 'hwp' else pdf_to_text(path)
+            if (txt or '').strip():
+                return txt
+        except Exception as e:
+            last = e
+    if last:
+        raise last
+    return ''
+
+
 def convert_all(base, verbose=True):
     """원본 → 텍스트(.md). 내용이 그대로면 기존 변환본을 재사용한다."""
     mdroot = os.path.join(base, '_자동화', '변환본')
@@ -3899,6 +3937,7 @@ def convert_all(base, verbose=True):
         except Exception:
             cache = {}
     new_cache, done, reused, failed = {}, 0, 0, []
+    wrote = {}      # 이번 실행에서 쓴 .md 의 글자 수
     for cat, fn, path in scan_sources(base):
         key = '%s/%s' % (cat, fn)
         st = os.stat(path)
@@ -3909,20 +3948,23 @@ def convert_all(base, verbose=True):
             reused += 1
             continue
         try:
-            ext = os.path.splitext(fn)[1].lower()
-            if ext in ('.hwpx', '.hwtx'):
-                txt = hwpx_to_text(path)
-            elif ext == '.hwp':
-                txt = hwp_to_text(path)
-            else:
-                txt = pdf_to_text(path)
+            # 확장자가 아니라 파일 앞머리를 보고 고른다.
+            # 알리오가 PDF 를 .hwp / .hwpx 이름으로 올리는 일이 잦은데,
+            # 이름만 믿으면 한글 리더가 조용히 실패하고 본문이 통째로 빈다.
+            txt = pick_reader(path, fn)
             if not (txt or '').strip():
                 # 글자가 없는 스캔 문서. 빈 파일은 만들지 않는다.
                 failed.append((fn, '본문 텍스트를 추출하지 못함 (스캔 이미지)'))
                 new_cache[key] = sig
                 continue
+            # 한글·PDF 가 같은 이름으로 올라오면 .md 경로가 겹친다.
+            # 먼저 쓴 쪽이 더 알차면 덮어쓰지 않는다.
+            if wrote.get(outp, 0) > len(txt):
+                new_cache[key] = sig
+                continue
             os.makedirs(os.path.dirname(outp), exist_ok=True)
             open(outp, 'w', encoding='utf-8').write(txt)
+            wrote[outp] = len(txt)
             new_cache[key] = sig
             done += 1
             if verbose:
@@ -4046,6 +4088,25 @@ def run_html_only(base):
     n, u = len(data.get('regs') or []), len(data.get('units') or [])
     print('  %s (%d자, 규정 %d건, 조문 %d건)' % (os.path.basename(outp), size, n, u))
     log(base, '화면만 다시 만듦 (규정 %d건, 조문 %d건)' % (n, u))
+    return 0
+
+
+def run_convert_only(base):
+    """알리오에 접속하지 않고, 이미 내려받아 둔 원본을 다시 변환한 뒤 화면을 만든다.
+    변환기를 고친 뒤 기존 원본에 새 변환기를 입힐 때 쓴다."""
+    base = os.path.abspath(base)
+    if not os.path.isdir(base):
+        print('[중단] 폴더가 없습니다: %s' % base)
+        return 2
+    print('변환 + 화면 다시 만들기 — %s' % datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))
+    mdroot, done, reused, failed = convert_all(base)
+    print('  변환 %d건, 재사용 %d건, 실패 %d건' % (done, reused, len(failed)))
+    for fn, why in failed:
+        print('  [실패] %s — %s' % (fn[:52], why))
+    outp, size, data = rebuild_html(base, mdroot)
+    n, u = len(data.get('regs') or []), len(data.get('units') or [])
+    print('  %s (%d자, 규정 %d건, 조문 %d건)' % (os.path.basename(outp), size, n, u))
+    log(base, '원본 다시 변환 %d건 후 화면 생성 (규정 %d건, 조문 %d건)' % (done, n, u))
     return 0
 
 
@@ -4239,7 +4300,7 @@ def run(base, check_only=False, force=False, insecure=False):
 
 def main(argv):
     base = BASE_DIR
-    check_only = force = insecure = html_only = False
+    check_only = force = insecure = html_only = conv_only = False
     rest = []
     for a in argv[1:]:
         if a in ('--확인만', '--check'):
@@ -4248,6 +4309,8 @@ def main(argv):
             force = True
         elif a in ('--화면만', '--html-only'):
             html_only = True
+        elif a in ('--다시변환', '--reconvert'):
+            conv_only = True
         elif a in ('--ssl무시', '--insecure'):
             insecure = True
         elif a in ('-h', '--help', '--도움말'):
@@ -4258,6 +4321,8 @@ def main(argv):
     if rest:
         base = rest[0]
     try:
+        if conv_only:
+            return run_convert_only(base)
         if html_only:
             return run_html_only(base)
         return run(base, check_only, force, insecure)
