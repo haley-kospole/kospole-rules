@@ -393,55 +393,296 @@ def hwpx_to_text(path):
 
 
 # ---- .pdf ----
-def _pdf_cell(x):
-    import html as _h
-    t = re.sub(r'\s+', ' ', (x or '').replace('\n', ' ')).strip()
-    return _h.escape(t, quote=False)
+PDF_VER = 2          # 추출기를 크게 고치면 올린다. PDF 뿐인 규정은 원본을 다시 받아 새로 읽는다.
+
+_MARK = re.compile(r'^\s*(?:[\u3141\u25a1\u25a0\u3147\u25cb\u25cf\u25e6\u25aa\u00b7\u2022\u2024\u2027\u22c5\u203b*※<\[(（〈【-]'
+                   r'|[\u2460-\u2473\u2160-\u216b\ue000-\uf8ff\U000f0000-\U0010ffff]'
+                   r'|제\s*\d+\s*[조장절관]|\d{1,2}\s*[.)]|[가-힣]\s*[.)]\s|부\s*칙)')
+
+
+def _pdf_lines(chars):
+    """글자 목록을 줄로 묶는다. [(글, 왼쪽, 오른쪽, 위, 글자크기, 빈칸으로 끝났나)]"""
+    from pdfplumber.utils import cluster_objects, extract_text
+    out = []
+    cs = [c for c in chars if c['text']]
+    if not cs:
+        return out
+    for ln in cluster_objects(cs, lambda c: (c['top'] + c['bottom']) / 2, 3):
+        ln = sorted(ln, key=lambda c: c['x0'])
+        ink = [c for c in ln if c['text'].strip()]
+        if not ink:
+            continue
+        txt = ' '.join(extract_text(ln, y_tolerance=50).split())
+        size = sorted(c['size'] for c in ink)[len(ink) // 2]
+        out.append((txt, ink[0]['x0'], ink[-1]['x1'], min(c['top'] for c in ink), size,
+                    ln[-1] is not ink[-1]))
+    out.sort(key=lambda t: t[3])
+    return out
+
+
+_VOC = {}            # 지금 읽는 문서의 낱말
+_KNOWN = {'w': set(), 'p': set()}   # 온전한 한글 변환본에서 배운 낱말과 이웃한 두 낱말
+
+
+def _pdf_learn(texts):
+    for t in texts:
+        for ln in re.sub(r'<[^>]+>', '\n', t).split('\n'):
+            ws = ln.split()
+            _KNOWN['w'].update(ws)
+            _KNOWN['p'].update(zip(ws, ws[1:]))
+
+
+_JOSA = re.compile(r'^(?:은|는|을|를|의|에|에게|에서|에는|에도|와|과|로|으로|로서|로써|으로서|으로써|도|만|까지|부터|한다|하여|하는|하고|된다|되는|하거나|한)(?![가-힣])')
+
+
+def _pdf_glue(a, b, spaced):
+    """줄 끝에서 끊긴 a 와 b 사이에 빈칸이 있었는가.
+    빈칸 글자가 찍혀 있으면 그것을 믿고, 없으면 문서의 다른 곳에 나온 낱말로 가린다."""
+    if spaced or not a or not b:
+        return ' '
+    x, y = a.split()[-1], b.split()[0]
+    if (x, y) in _KNOWN['p'] and (x + y) not in _KNOWN['w']:
+        return ' '
+    if (x + y) in _KNOWN['w'] and (x, y) not in _KNOWN['p']:
+        return ''
+    if _VOC.get(x + y) or _JOSA.match(y):
+        g = ''
+    elif x[-1] in ',.:;)' or y[0] in '(\u2018\u201c\u300c' or x.isdigit() is False and y[0].isdigit() and not x[0].isdigit():
+        g = ' '
+    else:
+        g = ' ' if _VOC.get(y) and (len(y) > 1 or _VOC.get(x)) else ''
+    return g
+
+
+def _pdf_full(l, right, left):
+    """오른쪽 끝까지 찬 줄인가. 가운데·오른쪽 맞춤으로 끝에 닿은 줄은 아니다."""
+    return l[2] >= right - 1.6 * l[4] and l[1] - left <= max(24, .25 * (right - left))
+
+
+def _pdf_join(lines, right):
+    """오른쪽 끝까지 찬 줄은 다음 줄과 한 문단이다. 낱말 가운데서 끊겼는지는
+    줄 끝에 빈칸 글자가 찍혀 있는지로 안다."""
+    out = []
+    prev = None
+    left = min([l[1] for l in lines] or [0])
+    for ln in lines:
+        txt = ln[0]
+        if prev and _pdf_full(prev, right, left) and not _MARK.match(txt):
+            out[-1] += _pdf_glue(out[-1], txt, prev[5]) + txt
+        else:
+            out.append(txt)
+        prev = ln
+    return out
+
+
+def _pdf_rules(pg):
+    """표의 선. 점선은 0.5pt 짜리 조각 수백 개로 그려져 있어 이어 붙여야 선이 된다."""
+    got = {'h': [], 'v': []}
+    for e in pg.edges:
+        o = e.get('orientation')
+        if o not in got:
+            continue
+        got[o].append((e['top'], e['x0'], e['x1']) if o == 'h' else (e['x0'], e['top'], e['bottom']))
+    out = {'h': [], 'v': []}
+    for o, segs in got.items():
+        segs.sort()
+        groups = []
+        for s in segs:
+            if groups and s[0] - groups[-1][-1][0] <= 0.6:
+                groups[-1].append(s)
+            else:
+                groups.append([s])
+        for g in groups:
+            pos = sum(s[0] for s in g) / len(g)
+            cur = None
+            for _, a, b in sorted(g, key=lambda s: s[1]):
+                if cur and a - cur[1] <= 3:
+                    cur[1] = max(cur[1], b)
+                else:
+                    if cur and cur[1] - cur[0] >= 6:
+                        out[o].append((pos, cur[0], cur[1]))
+                    cur = [a, b]
+            if cur and cur[1] - cur[0] >= 6:
+                out[o].append((pos, cur[0], cur[1]))
+    H = [{'object_type': 'line', 'orientation': 'h', 'x0': a, 'x1': b, 'top': p, 'bottom': p,
+          'width': b - a, 'height': 0} for p, a, b in out['h']]
+    V = [{'object_type': 'line', 'orientation': 'v', 'x0': p, 'x1': p, 'top': a, 'bottom': b,
+          'width': 0, 'height': b - a} for p, a, b in out['v']]
+    return H, V
+
+
+def _pdf_edges(vals, tol=2.5):
+    out = []
+    for v in sorted(vals):
+        if not out or v - out[-1][-1] > tol:
+            out.append([v])
+        else:
+            out[-1].append(v)
+    return [sum(g) / len(g) for g in out]
+
+
+def _pdf_near(es, v):
+    return min(range(len(es)), key=lambda i: abs(es[i] - v))
+
+
+def _pdf_grid(boxes, chars):
+    """선으로 둘러싸인 칸들을 병합이 살아있는 표로. 글자는 가운데 점이 든 칸에 넣는다."""
+    xs = _pdf_edges([b[0] for b in boxes] + [b[2] for b in boxes])
+    ys = _pdf_edges([b[1] for b in boxes] + [b[3] for b in boxes])
+    cells, occ = [], set()
+    for b in boxes:
+        c0, c1, r0, r1 = _pdf_near(xs, b[0]), _pdf_near(xs, b[2]), _pdf_near(ys, b[1]), _pdf_near(ys, b[3])
+        if c1 <= c0 or r1 <= r0:
+            continue
+        spot = {(r, c) for r in range(r0, r1) for c in range(c0, c1)}
+        if spot & occ:
+            continue
+        occ |= spot
+        cells.append([r0, c0, r1, c1, b, []])
+    used = set()
+    for i, ch in enumerate(chars):
+        x, y = (ch['x0'] + ch['x1']) / 2, (ch['top'] + ch['bottom']) / 2
+        for ce in cells:
+            b = ce[4]
+            if b[0] - .5 <= x <= b[2] + .5 and b[1] - .5 <= y <= b[3] + .5:
+                ce[5].append(ch); used.add(i)
+                break
+    for ce in cells:
+        ce[5] = _pdf_lines(ce[5])
+    if len(cells) == 1:                       # 글상자. 표가 아니라 문단이다
+        return [(l, cells[0][4][2] - 4) for l in cells[0][5]], used
+
+    # 가로줄을 안 그은 행: 옆 칸끼리 글줄 높이가 똑같이 맞으면 줄마다 한 행으로 본다
+    cut = {}
+    for r in range(len(ys) - 1):
+        band = [ce for ce in cells if ce[0] == r and ce[2] == r + 1 and ce[5]]
+        multi = [ce for ce in band if len(ce[5]) >= 2]
+        if len(multi) < 2:
+            continue
+        tops = [[l[3] + l[4] / 2 for l in ce[5]] for ce in multi]
+        base = max(tops, key=len)
+        ok = all(all(min(abs(t - u) for u in base) < 4 for t in tp) for tp in tops)
+        full = sum(1 for ce in multi for l in ce[5][:-1] if l[2] >= ce[4][2] - 1.6 * l[4])
+        tot = sum(len(ce[5]) - 1 for ce in multi)
+        shared = sum(1 for u in base if sum(any(abs(u - t) < 4 for t in tp) for tp in tops) >= 2)
+        short = all(len(l[0]) == 1 for ce in multi for l in ce[5])
+        if ok and not short and full <= tot * .4 and shared >= len(base) * .7:
+            cut[r] = base
+    rowat, n = {}, 0
+    for r in range(len(ys) - 1):
+        rowat[r] = n
+        n += len(cut.get(r, [0]))
+    rowat[len(ys) - 1] = n
+
+    def cell_text(ls, b):
+        if len(ls) > 1 and all(len(l[0].replace(' ', '')) <= 1 for l in ls):
+            return ''.join(l[0].strip() for l in ls)          # 세로로 쓴 머리글자
+        return ' '.join(_pdf_join(ls, b[2] - 3))
+
+    fin, done = [], set()
+    for r0, c0, r1, c1, b, ls in cells:
+        if r1 == r0 + 1 and r0 in cut and len(ls) != 0 and any(
+                True for _ in ls):
+            base = cut[r0]
+            if len(ls) == 1 and all(abs(ls[0][3] + ls[0][4] / 2 - u) >= 4 for u in base[:1] + base[-1:]):
+                fin.append((rowat[r0], c0, len(base), c1 - c0, ls[0][0]))
+                done |= {(r, c) for r in range(rowat[r0], rowat[r1]) for c in range(c0, c1)}
+                continue
+            for k, u in enumerate(base):
+                t = ' '.join(l[0] for l in ls if min(range(len(base)), key=lambda q: abs(base[q] - l[3] - l[4] / 2)) == k)
+                fin.append((rowat[r0] + k, c0, 1, c1 - c0, t))
+        else:
+            fin.append((rowat[r0], c0, rowat[r1] - rowat[r0], c1 - c0, cell_text(ls, b)))
+        done |= {(r, c) for r in range(rowat[r0], rowat[r1]) for c in range(c0, c1)}
+    for r in range(n):
+        for c in range(len(xs) - 1):
+            if (r, c) not in done:
+                fin.append((r, c, 1, 1, ''))
+    return _tbl_html(fin), used
+
+
+def _pdf_groups(cells):
+    """맞닿은 칸끼리 한 표로 묶는다. 높이가 같은 글상자가 나란히 있으면 그것도 한 행이다."""
+    cs = [list(c) for c in cells if c[2] - c[0] > 4 and c[3] - c[1] > 4]
+    par = list(range(len(cs)))
+
+    def root(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for i, a in enumerate(cs):
+        for j in range(i):
+            b = cs[j]
+            ox = min(a[2], b[2]) - max(a[0], b[0])
+            oy = min(a[3], b[3]) - max(a[1], b[1])
+            if min(ox, oy) > 3 and ox > .9 * min(a[2] - a[0], b[2] - b[0]) and oy > .9 * min(a[3] - a[1], b[3] - b[1]):
+                continue                      # 칸 안에 든 칸 — 안쪽 표는 따로 묶는다
+            if ox > -2 and oy > -2 and (ox > 2 or oy > 2):
+                par[root(i)] = root(j)
+    gr = {}
+    for i, c in enumerate(cs):
+        gr.setdefault(root(i), []).append(c)
+    gs = sorted(gr.values(), key=lambda g: (min(c[1] for c in g), min(c[0] for c in g)))
+    out = []
+    for g in gs:
+        if out and len(g) == 1:
+            p, q = out[-1][-1], g[0]
+            if (len(out[-1]) == 1 or p[1] == out[-1][0][1]) and abs(p[1] - q[1]) < 3 \
+                    and abs(p[3] - q[3]) < 3 and 0 <= q[0] - p[2] <= 12:
+                q[0], q[1], q[3] = p[2], p[1], p[3]
+                out[-1].append(q)
+                continue
+        out.append(g)
+    area = lambda g: (max(c[2] for c in g) - min(c[0] for c in g)) * (max(c[3] for c in g) - min(c[1] for c in g))
+    return sorted(out, key=area)              # 안쪽 표가 제 글자를 먼저 가져간다
 
 
 def _pdfplumber_text(path):
-    """PDF 에서 글자와 표를 함께 뽑는다.
-
-    pypdf 는 글자를 찍힌 순서로만 모아서 띄어쓰기가 사라지고 표가 통째로 풀린다.
-    pdfplumber 는 글자의 좌표를 보므로 둘 다 살아난다.
-    표는 HWP 변환본과 같은 <table> 모양으로 적어 화면이 똑같이 그려지게 한다.
-    세로줄은 선으로, 가로줄은 글자 위치로 잡아야 행이 뭉개지지 않는다."""
+    """PDF 의 표를 선 그대로 읽는다. 칸 합치기까지 살아난다.
+    글자는 칸 아니면 본문 어느 한쪽에 반드시 들어가므로 빠지는 글자가 없다."""
     import pdfplumber
-    TBL = {'vertical_strategy': 'lines', 'horizontal_strategy': 'text'}
-    out = []
+    out, prev = [], None          # prev: 앞 본문 줄 (쪽을 넘어 이어질 수 있다)
     with pdfplumber.open(path) as pdf:
+        _VOC.clear()
         for pg in pdf.pages:
-            try:
-                tables = pg.find_tables(TBL)
-            except Exception:
-                tables = []
-            boxes = [t.bbox for t in tables]
-
-            def outside(obj, _b=boxes):
-                x0, top = obj.get('x0', 0), obj.get('top', 0)
-                for (a, b, c, d) in _b:
-                    if a - 1 <= x0 <= c + 1 and b - 1 <= top <= d + 1:
-                        return False
-                return True
-
-            try:
-                txt = pg.filter(outside).extract_text() or ''
-            except Exception:
-                txt = pg.extract_text() or ''
-            # 쪽바닥의 쪽수(- 12 -)는 문장 한가운데를 끊어 놓으므로 버린다
-            txt = '\n'.join(l for l in txt.split('\n') if not _PAGENO.match(l.strip()))
-            blocks = [(0.0, txt)]
-            for t in tables:
-                rows = []
-                for r in (t.extract() or []):
-                    cells = [_pdf_cell(c) for c in r]
-                    if not any(cells):
-                        continue
-                    rows.append('<tr>' + ''.join('<td>' + c + '</td>' for c in cells) + '</tr>')
-                if rows:
-                    blocks.append((t.bbox[1], '<table>\n' + '\n'.join(rows) + '\n</table>'))
-            blocks.sort(key=lambda x: x[0])
-            out.append('\n'.join(b for _, b in blocks if b.strip()))
+            # 줄의 처음과 끝 낱말은 잘린 조각일 수 있어 세지 않는다
+            for l in (pg.extract_text() or '').split('\n'):
+                for w in l.split()[1:-1]:
+                    _VOC[w] = _VOC.get(w, 0) + 1
+        for pg in pdf.pages:
+            pg = pg.dedupe_chars(tolerance=0.5)
+            chars = pg.chars
+            items, used = [], set()
+            H, V = _pdf_rules(pg)
+            boxes_all = pg.debug_tablefinder({
+                'vertical_strategy': 'explicit', 'horizontal_strategy': 'explicit',
+                'explicit_vertical_lines': V, 'explicit_horizontal_lines': H,
+                'snap_tolerance': 2.5}).cells if len(H) > 1 and len(V) > 1 else []
+            for boxes in _pdf_groups(boxes_all):
+                rest = [(i, c) for i, c in enumerate(chars) if i not in used]
+                html, u = _pdf_grid(boxes, [c for _, c in rest])
+                if not u:
+                    continue
+                used |= {rest[k][0] for k in u}
+                if isinstance(html, list):    # 글상자는 표가 아니라 문단이다
+                    items += [(l[3], 'L', l, r) for l, r in html]
+                elif html.strip():
+                    items.append((min(b[1] for b in boxes), 'T', html, 0))
+            body = _pdf_lines([c for i, c in enumerate(chars) if i not in used])
+            body = [l for l in body if not _PAGENO.match(l[0])]
+            right = sorted(l[2] for l in body)[int(len(body) * .9)] if body else 0
+            left = min([l[1] for l in body] or [0])
+            items += [(l[3], 'L', l, right) for l in body if not _PAGENO.match(l[0])]
+            for _, k, v, rt in sorted(items, key=lambda z: z[0]):
+                if k == 'T':
+                    out.append(v); prev = None
+                    continue
+                if prev and _pdf_full(prev[0], prev[1], prev[2]) and not _MARK.match(v[0]):
+                    out[-1] += _pdf_glue(out[-1], v[0], prev[0][5]) + v[0]
+                else:
+                    out.append(v[0])
+                prev = (v, rt, left if rt == right else v[1])
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
 
 
@@ -476,7 +717,7 @@ def pdf_to_text(path):
 RE_ART   = re.compile(r'^\s*제\s*(\d+)\s*조(?:\s*의\s*(\d+))?\s*(?:[(（]\s*([^)）\n]*?)\s*[)）])?')
 RE_CHAP  = re.compile(r'^\s*제\s*(\d+)\s*장\s+(.*)$')
 RE_ADD   = re.compile(r'^\s*부\s*칙\s*$')
-RE_ATT   = re.compile(r'^\s*[\[(（]\s*(별표|별지|서식)\s*([^\])）]*)[\])）]\s*(.*)$')
+RE_ATT   = re.compile(r'^\s*[\[(（<〈]\s*(별표|별지|서식)\s*([^\])）>〉]*)[\])）>〉]\s*(.*)$')
 RE_DATE  = re.compile(r'\(?(\d{4})년\s*도?\s*(\d{1,2})월\s*(\d{1,2})일\s*(제정|개정|전문개정)\)')
 
 
@@ -524,65 +765,53 @@ _DOTS = re.compile('[\u2024\u2027\u22c5\u30fb]')
 _TAIL_SP = re.compile(r'[ \t\u00a0\u3000]+$', re.M)
 
 
-_TD = re.compile(r'<td>(.*?)</td>', re.S)
-_TR = re.compile(r'<tr>.*?</tr>', re.S)
-
-
-def _vhead_len(rows):
-    """세로로 쓰인 머리줄이 한 글자씩 분해된 덩어리의 줄 수. 아니면 0.
-
-    넓은 별표(세부전결기준 등)는 머리글자를 세로로 쓴다. PDF 에서는 글자마다
-    좌표가 따로라 '일/련/번/호' 가 네 줄로 흩어진다. 아래로 이어 붙이면
-    '일련번호' 가 된다. 본문 줄과 섞이면 안 되므로 조건을 좁게 잡는다."""
-    n = 0
-    for r in rows[:9]:
-        cs = [c.strip() for c in _TD.findall(r)]
-        if not cs or any(len(c) > 6 for c in cs):
-            break
-        n += 1
-    if n < 3 or len(rows) <= n:
-        return 0
-    grid = [[c.strip() for c in _TD.findall(r)] for r in rows[:n]]
-    w = max(len(g) for g in grid)
-    vcols = sum(1 for c in range(w)
-                if sum(1 for g in grid if c < len(g) and len(g[c]) == 1) >= 2)
-    if vcols < 2:
-        return 0
-    # 바로 아래에 진짜 본문 줄이 있어야 머리줄이라고 볼 수 있다
-    if not any(any(len(c.strip()) > 6 for c in _TD.findall(r)) for r in rows[n:n + 3]):
-        return 0
-    return n
-
-
-def fix_vtables(t):
-    """세로쓰기로 흩어진 표 머리줄을 한 줄로 모은다."""
-    def one(m):
-        tb = m.group(0)
-        rows = _TR.findall(tb)
-        n = _vhead_len(rows)
-        if not n:
-            return tb
-        grid = [[c.strip() for c in _TD.findall(r)] for r in rows[:n]]
-        w = max(len(g) for g in grid)
-        head = [''.join(g[c] for g in grid if c < len(g)) for c in range(w)]
-        line = '<tr>' + ''.join('<td>%s</td>' % h for h in head) + '</tr>'
-        return '<table>\n' + '\n'.join([line] + rows[n:]) + '\n</table>'
-    return re.sub(r'<table>.*?</table>', one, t, flags=re.S)
-
-
 def fix_glyphs(t):
     for a, b in _PUA_MAP.items():
         t = t.replace(a, b)
     t = _PUA_ANY.sub('', t)
     t = _DOTS.sub('\u00b7', t)
-    t = fix_vtables(t)
     t = _TAIL_SP.sub('', t)          # 줄 끝 공백
     # 쪽바닥의 쪽수(- 12 -)는 신구대조표에서 '바뀐 조문'으로 잡히고 문장도 끊는다.
     return '\n'.join(l for l in t.split('\n') if not _PAGENO.match(l.strip()))
 
 
+_HEAD_ROW = re.compile(
+    r'^(<table>\n)?<tr><td[^>]*>\s*([\[(\uff08<\u3008]\s*(?:별표|별지|서식)[^<\n]{0,70})</td>((?:<td[^>]*></td>)*)</tr>\n', re.M)
+
+
+def drop_echo(t):
+    """칸 안에 든 표는 hwpx 에서 '표' 와 '그 글자만 이어 쓴 줄' 로 두 번 나온다. 뒤엣것을 지운다."""
+    out, i, depth = [], 0, 0
+    start = 0
+    for m in re.finditer(r'</?table>', t):
+        if m.group(0) == '<table>':
+            depth += 1
+            if depth == 2:
+                start = m.start()
+        else:
+            depth -= 1
+            if depth == 1:
+                want = re.sub(r'<[^>]+>|\s', '', t[start:m.end()])
+                j, k = m.end(), 0
+                while j < len(t) and k < len(want) and (t[j].isspace() or t[j] == want[k]):
+                    k += 0 if t[j].isspace() else 1
+                    j += 1
+                if want and k == len(want):
+                    out.append(t[i:m.end()])
+                    i = j
+    out.append(t[i:])
+    return ''.join(out)
+
+
+def lift_heads(t):
+    """표의 첫 칸에 적힌 서식 제목을 표 밖으로 꺼낸다.
+    그대로 두면 제목으로 알아보지 못해 앞 서식에 통째로 묻힌다."""
+    return _HEAD_ROW.sub(lambda m: (m.group(2) + '\n<table>\n') if m.group(1)
+                         else '</table>\n' + m.group(2) + '\n<table>\n', t)
+
+
 def parse(path, category):
-    raw = fix_glyphs(open(path, encoding='utf-8').read())
+    raw = lift_heads(drop_echo(fix_glyphs(open(path, encoding='utf-8').read())))
     raw = raw.split('## [문서에 남아 있는 메모')[0]          # 공유용: 메모 제거
     raw = raw.split('## [문서 내 메모')[0]
     raw = re.sub(r'[ \t]*<!--.*?-->[ \t]*\n?', '', raw, flags=re.S)   # 변환 흔적 주석 제거
@@ -723,6 +952,10 @@ def outline_units(raw):
             marks.append((i, (lab + ' ' + _head_text(s[m.end():])).strip()[:34]))
             inatt = True
             continue
+        if RE_ADD.match(s):
+            marks.append((i, '부칙'))
+            inatt = True
+            continue
         if inatt:
             continue
         if _H_ROMAN.match(s):
@@ -819,6 +1052,8 @@ def _good_head(s):
 def build_index(src_root):
     all_units, regs, excluded = [], [], []
     picked = {}            # (규정명, 시행일) -> 그 중 채택한 파일
+    cand = {}              # (규정명, 시행일) -> 후보 전부
+    origin = load_origin(src_root)
     order = []             # 읽은 순서를 지킨다
     for cat in sorted(os.listdir(src_root)):
         cd = os.path.join(src_root, cat)
@@ -832,24 +1067,28 @@ def build_index(src_root):
                 excluded.append({'reg': name, 'cat': cat, 'date': date, 'rev': kind,
                                  'why': '본문 텍스트를 추출하지 못함 (스캔 이미지 등)'})
                 continue
-            # 같은 규정·같은 시행일이 두 벌 이상이면 알찬 쪽 하나만 쓴다.
-            # 알리오에서 같은 문서를 이름만 달리해 다시 받아 오는 일이 있는데,
-            # 그대로 두면 과거본이 현행으로 중복 집계된다.
-            #
-            # 고르는 기준은 항목 수가 아니라 (표가 살아 있는가, 본문이 긴가) 다.
-            # 표가 줄글로 풀어진 변환본은 줄이 잘게 쪼개져 항목 수만 늘기 때문에,
-            # 항목 수로 재면 망가진 쪽이 멀쩡한 쪽을 이긴다.
             key = (norm(name), date or '')
-            rec = {'cat': cat, 'fn': fn, 'us': us, 'name': name,
-                   'date': date, 'kind': kind}
-            rec['score'] = (1 if any('<table' in x['text'] for x in us) else 0,
-                            sum(len(x['text']) for x in us))
-            old_rec = picked.get(key)
-            if old_rec is None:
-                picked[key] = rec
+            rec = {'cat': cat, 'fn': fn, 'us': us, 'name': name, 'date': date, 'kind': kind,
+                   'src': origin.get('%s/%s' % (cat, fn), '옛PDF'),
+                   'score': (1 if any('<table' in x['text'] for x in us) else 0,
+                             sum(len(x['text']) for x in us))}
+            if key not in cand:
                 order.append(key)
-            elif rec['score'] > old_rec['score']:
-                picked[key] = rec
+            cand.setdefault(key, []).append(rec)
+
+    # 같은 규정·같은 시행일이 두 벌 이상이면(한글본·PDF본) 하나만 쓴다.
+    # 한글본이 으뜸이다. 다만 현행판이 PDF 뿐이면 과거본도 PDF 끼리 맞춘다.
+    # 출처가 다르면 표를 나눈 모양이 달라 신구대조표에 바뀌지 않은 곳까지 뜬다.
+    fam = lambda k: re.sub(r'^\d{4}년도', '', k[0])
+    newest = {}
+    for k in order:
+        if k[1] >= newest.get(fam(k), ('', ''))[1]:
+            newest[fam(k)] = k
+    for k in order:
+        srcs = {r['src'] for r in cand[newest[fam(k)]]}
+        rank = {'한글': 2, '옛PDF': 0}
+        top = 1 if '한글' in srcs or srcs == {'옛PDF'} else 3
+        picked[k] = max(cand[k], key=lambda r: (rank.get(r['src'], top), r['score']))
 
     for key in order:
         rec = picked[key]
@@ -1628,6 +1867,20 @@ body.dark .tka-h b{color:#9dc0ea}
   border-radius:8px;
 }
 .widenote .go{ font-size:13px; }
+
+/* 넓은 표는 표만 옆으로 민다. 쪽 전체가 밀려 왼쪽이 잘리지 않게 */
+.artbody table,.hit-txt table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:0}
+.artbody table br,.hit-txt table br{line-height:1.7}
+.c-fold{text-align:center;color:var(--ink-3)!important;font-size:12px;background:var(--line-2)!important;padding:6px!important}
+.cmp td.c-wide{padding:8px}
+.cmp .t-cmp th{position:static;padding:3px 6px;font-size:11px;white-space:nowrap;background:var(--line-2);color:var(--ink-3);text-align:center;border:1px solid var(--line)}
+.cmp .t-stack td{min-width:52px}
+.cmp .t-cmp tr.t-skip td{text-align:center;color:var(--ink-3);font-size:11.5px;background:var(--line-2)}
+@media (max-width:780px){ .art th,.art td,.hit-txt th,.hit-txt td{min-width:38px} }
+.art td.tw,.hit-txt td.tw{min-width:104px}
+.cmp .t-cmp td.t-hot{font-weight:400}
+.w-cut{font-style:normal;color:var(--ink-3);font-size:11px}
+@media (max-width:780px){ .doc-top{margin-left:0;margin-right:0;padding-left:0;padding-right:0} }
 """
 
 _JS = r"""(function(){
@@ -1954,6 +2207,10 @@ var TBL_RE = /&lt;(\/?)(table|thead|tbody|tr|th|td)((?:\s+(?:rowspan|colspan)=\d
 function liveTables(html){
   return html.replace(TBL_RE, function(m, slash, tag, attrs){
     return '<' + slash + tag + attrs + '>';
+  }).replace(/<td([^>]*)>(?=[^<]{9})/g, '<td$1 class="tw">').replace(/(<td[^>]*>)([^<]{40,})(?=<\/td>)/g, function(m, td, tx){
+    /* 한 칸에 몰린 항목을 기호마다 줄을 바꿔 보여 준다 */
+    return td + tx.replace(/\s+(?=[\u25e6\u2022\u2460-\u2473]\s?\S)/g, '<br>')
+                  .replace(/\s+(?=[-*\u203b]\s\S)/g, function(x){ return /[\u25e6\u2022]/.test(tx) ? '<br>' : x; });
   });
 }
 
@@ -2176,14 +2433,14 @@ function renderDoc(){
         (fromMap ? '현황판으로 돌아갑니다' : (state.q ? '검색 결과로 돌아갑니다' : '규정 목록으로 돌아갑니다')),
         '">&#8249;&nbsp;', (fromMap ? '현황판으로' : '목록으로'), '</button>',
     '</div></div>');
+  h.push('</div>');                      /* doc-top 끝 — 표 위까지만 고정한다 */
   /* 가로로 넓은 별표가 있는 사규에만 붙인다. 깨진 것으로 오해하지 않도록. */
   var rv=null;
   for(var wi=0; wi<REGS.length; wi++){ if(REGS[wi].rkey===state.reg){ rv=REGS[wi]; break; } }
   if(rv && rv.wide){
-    h.push('<p class="widenote">가로로 넓은 표(',rv.wide,'칸)가 있어 좁은 화면에서는 줄이 어긋나 보일 수 있습니다. ',
-           '정확한 표는 ', goLink(r0.reg, '알리오 원문'), '에서 확인하세요.</p>');
+    h.push('<p class="widenote">가로로 넓은 표가 있습니다. 표를 옆으로 밀면 나머지 칸이 보입니다. ',
+           '원본 서식은 ', goLink(r0.reg, '알리오 원문'), '에서 확인하세요.</p>');
   }
-  h.push('</div>');                      /* doc-top 끝 — 표 위까지만 고정한다 */
 
   /* 게시판 — 과거 버전까지 */
   h.push('<div class="vboard"><table>',
@@ -2788,14 +3045,21 @@ function dLCS(a,b,eq){
 
 /* 낱말 단위 비교 → 바뀐 낱말만 음영 */
 function dWords(s){ return dNorm(s).split(' ').filter(function(t){return t!=='';}); }
-function dWordDiff(oldS,newS){
+function dWordDiff(oldS,newS,brief){
   var A=dWords(oldS), B=dWords(newS);
   var ops=dLCS(A,B,function(x,y){ return x===y; });
   if(!ops) return ['<span class="w-old">'+esc(oldS)+'</span>','<span class="w-new">'+esc(newS)+'</span>'];
   var L=[], R=[], i=0;
   while(i<ops.length){
     var op=ops[i][0];
-    if(op==='='){ var t=A[ops[i][1]]; L.push(esc(t)); R.push(esc(t)); i++; continue; }
+    if(op==='='){
+      if(brief){                       /* 긴 칸에서는 바뀐 데 둘레만 남긴다 */
+        var e=i; while(e<ops.length && ops[e][0]==='=') e++;
+        var run=ops.slice(i,e).map(function(o){ return esc(A[o[1]]); });
+        if(run.length>22) run=(i===0?run.slice(0,4):run.slice(0,9)).concat(['<i class="w-cut">… 중략 …</i>'], e===ops.length?[]:run.slice(-9));
+        L.push(run.join(' ')); R.push(run.join(' ')); i=e; continue;
+      }
+      var t=A[ops[i][1]]; L.push(esc(t)); R.push(esc(t)); i++; continue; }
     /* 아래에서 조각을 이어 붙일 때 앞뒤로 한 칸씩 띄운다 */
     var dl=[], ad=[];
     while(i<ops.length && ops[i][0]!=='='){
@@ -2829,7 +3093,7 @@ function dReflow(t){
 
 /* 표 한 덩이는 한 토막으로, 나머지는 줄 단위로 끊는다 */
 function dTokens(t){
-  var s = String(t || ''), out = [], re = /<table[^>]*>[\s\S]*?<\/table>/gi, last = 0, m;
+  var s = String(t || ''), out = [], re = /<(\/?)table[^>]*>/gi, last = 0, m, dep = 0, st = 0;
   function text(chunk){
     chunk.split('\n').forEach(function(ln){
       var x = ln.trim();
@@ -2841,8 +3105,10 @@ function dTokens(t){
     });
   }
   while((m = re.exec(s))){
-    if(m.index > last) text(s.slice(last, m.index));
-    out.push(m[0]);
+    if(!m[1]){ if(dep++ === 0) st = m.index; continue; }   /* 표 안의 표까지 한 덩이로 */
+    if(dep === 0 || --dep) continue;
+    if(st > last) text(s.slice(last, st));
+    out.push(s.slice(st, re.lastIndex));
     last = re.lastIndex;
   }
   if(last < s.length) text(s.slice(last));
@@ -2853,16 +3119,34 @@ function dShow(t){ return dIsTbl(t) ? liveTables(esc(t)) : esc(t); }
 
 /* 표 하나를 행 배열(행마다 칸 배열)로 */
 function dParseTable(src){
-  var rows = [], re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi, m;
+  /* 칸을 {t:글, cs:가로로 합친 수} 로. 세로로 합친 칸은 아래 행에도 같은 글을 채운다.
+     그래야 바뀐 행만 떼어 보여 줘도 무엇에 관한 행인지 알 수 있다. */
+  src = String(src).replace(/^\s*<table[^>]*>|<\/table>\s*$/gi, '');
+  src = src.replace(/<table[^>]*>(?:(?!<table)[\s\S])*?<\/table>/gi, function(x){ return x.replace(/<[^>]*>/g, ' '); });
+  var rows = [], hang = [], re = /<tr[^>]*>([\s\S]*?)<\/tr>/gi, m;
   while((m = re.exec(src))){
-    var cells = [], c = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi, x;
-    while((x = c.exec(m[1]))) cells.push(x[1].replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim());
+    var cells = [], col = 0, c = /<t[dh]([^>]*)>([\s\S]*?)<\/t[dh]>/gi, x, next = [];
+    var fill = function(){
+      while(hang[col]){ var h = hang[col]; cells.push({t:h.t, cs:h.cs});
+        if(h.n > 1) next[col] = {t:h.t, cs:h.cs, n:h.n-1};
+        col += h.cs; }
+    };
+    fill();
+    while((x = c.exec(m[1]))){
+      var cs = +((/colspan=(\d+)/.exec(x[1])||[])[1]||1), rs = +((/rowspan=(\d+)/.exec(x[1])||[])[1]||1);
+      var t = x[2].replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
+      cells.push({t:t, cs:cs});
+      if(rs > 1) next[col] = {t:t, cs:cs, n:rs-1};
+      col += cs;
+      fill();
+    }
+    hang = next;
     rows.push(cells);
   }
   return rows;
 }
-function dRowKey(c){ return c.join('\u0001').replace(/\s+/g,''); }
-function dCellSame(a,b){ return String(a||'').replace(/\s+/g,'') === String(b||'').replace(/\s+/g,''); }
+function dRowKey(cells){ return cells.map(function(c){ return dBare(c.t); }).join('\u0001'); }
+function dCellSame(a,b){ return dBare(a ? a.t : '') === dBare(b ? b.t : ''); }
 
 /* 표 두 개를 나란히 — 바뀐 칸에만 색을 입힌다 */
 function dTablePair(aSrc, bSrc){
@@ -2870,16 +3154,36 @@ function dTablePair(aSrc, bSrc){
   var ops = dLCS(A.map(dRowKey), B.map(dRowKey), function(x,y){ return x === y; });
   if(!ops) return [liveTables(esc(aSrc)), liveTables(esc(bSrc))];
   var wide = 1;
-  A.concat(B).forEach(function(r){ if(r.length > wide) wide = r.length; });
-  function row(cells, cls, mark){
-    if(!cells) return '<tr class="t-gap"><td colspan="'+wide+'">&nbsp;</td></tr>';
-    return '<tr'+(cls ? ' class="'+cls+'"' : '')+'>'+cells.map(function(c, ix){
-      return '<td'+((mark && mark.indexOf(ix) >= 0) ? ' class="t-hot"' : '')+'>'+esc(c)+'</td>';
+  A.concat(B).forEach(function(r){ var w = r.reduce(function(n,c){ return n+c.cs; },0); if(w > wide) wide = w; });
+  /* 칸이 많거나 화면이 좁으면 반으로 가르지 않고 이전 행 아래 현행 행을 놓는다 */
+  var stack = wide >= 4 || (window.innerWidth||1000) <= 780;
+  function row(cells, cls, html, tag){
+    var h = '<tr'+(cls ? ' class="'+cls+'"' : '')+'>'+(stack ? '<th>'+(tag||'')+'</th>' : '');
+    if(!cells) return h+'<td colspan="'+wide+'">&nbsp;</td></tr>';
+    return h+cells.map(function(c, ix){
+      var hot = html && html[ix] != null;
+      return '<td'+(c.cs > 1 ? ' colspan="'+c.cs+'"' : '')+(hot ? ' class="t-hot"' : '')+'>'+(hot ? html[ix] : esc(c.t))+'</td>';
     }).join('')+'</tr>';
   }
+  function skip(n){ return '<tr class="t-skip"><td colspan="'+(wide+(stack?1:0))+'">⋯ 같은 줄 '+n+'개 생략</td></tr>'; }
   var ra = [], rb = [], i = 0;
   while(i < ops.length){
-    if(ops[i][0] === '='){ ra.push(row(A[ops[i][1]])); rb.push(row(B[ops[i][2]])); i++; continue; }
+    if(ops[i][0] === '='){
+      var j0 = i;
+      while(i < ops.length && ops[i][0] === '=') i++;
+      var keep = {}; if(j0 === 0) keep[0] = 1;
+      if(j0 > 0) keep[j0] = 1;
+      if(i < ops.length) keep[i-1] = 1;
+      var gap = 0;
+      for(var q = j0; q <= i; q++){
+        if(q < i && !keep[q]){ gap++; continue; }
+        if(gap === 1){ ra.push(row(A[ops[q-1][1]])); rb.push(row(B[ops[q-1][2]])); }
+        else if(gap){ ra.push(skip(gap)); rb.push(skip(gap)); }
+        gap = 0;
+        if(q < i){ ra.push(row(A[ops[q][1]])); rb.push(row(B[ops[q][2]])); }
+      }
+      continue;
+    }
     var dl = [], ad = [];
     while(i < ops.length && ops[i][0] !== '='){
       if(ops[i][0] === '-') dl.push(A[ops[i][1]]); else ad.push(B[ops[i][2]]);
@@ -2889,15 +3193,23 @@ function dTablePair(aSrc, bSrc){
     for(var k = 0; k < n; k++){
       var a = dl[k], b = ad[k];
       if(a && b){
-        var mk = [], w = Math.max(a.length, b.length);
-        for(var j = 0; j < w; j++) if(!dCellSame(a[j], b[j])) mk.push(j);
-        ra.push(row(a, 't-mod', mk)); rb.push(row(b, 't-mod', mk));
-      } else if(a){ ra.push(row(a, 't-del')); rb.push(row(null)); }
-      else { ra.push(row(null)); rb.push(row(b, 't-add')); }
+        var ha = {}, hb = {}, w = Math.max(a.length, b.length);
+        for(var j = 0; j < w; j++) if(!dCellSame(a[j], b[j])){
+          var wd = dWordDiff(a[j] ? a[j].t : '', b[j] ? b[j].t : '', true);
+          ha[j] = wd[0]; hb[j] = wd[1];
+        }
+        ra.push(row(a, 't-mod', ha, '이전')); rb.push(row(b, 't-mod', hb, '현행'));
+      } else if(a){ ra.push(row(a, 't-del', null, '삭제')); rb.push(row(null, 't-gap')); }
+      else { ra.push(row(null, 't-gap')); rb.push(row(b, 't-add', null, '신설')); }
     }
   }
-  return ['<table class="t-cmp">'+ra.join('')+'</table>',
-          '<table class="t-cmp">'+rb.join('')+'</table>'];
+  if(!stack) return ['<table class="t-cmp">'+ra.join('')+'</table>', '<table class="t-cmp">'+rb.join('')+'</table>'];
+  var out = [];
+  for(var z = 0; z < ra.length; z++){
+    if(ra[z].indexOf('t-gap') < 0) out.push(ra[z]);
+    if(rb[z] !== ra[z] && rb[z].indexOf('t-gap') < 0 && rb[z].indexOf('class="t-') > 0) out.push(rb[z]);
+  }
+  return ['<div class="tscroll"><table class="t-cmp t-stack">'+out.join('')+'</table></div>', null];
 }
 
 function dLineRows(oldT,newT){
@@ -2957,7 +3269,7 @@ function buildDiff(oldKey,newKey,showAll){
     if(a && !b){                                   /* 조문 삭제 */
       nDel++;
       html.push('<tr class="r-head"><td>'+head+'</td><td>'+head+'</td></tr>');
-      html.push('<tr><td class="c-old">'+esc(a.text).replace(/\n/g,'<br>')+
+      html.push('<tr><td class="c-old">'+dTokens(a.text).map(dShow).join('<br>')+
                 '</td><td class="c-tag del">&lt;삭 제&gt;</td></tr>');
       return;
     }
@@ -2965,7 +3277,7 @@ function buildDiff(oldKey,newKey,showAll){
       nAdd++;
       html.push('<tr class="r-head"><td>&nbsp;</td><td>'+head+'</td></tr>');
       html.push('<tr><td class="c-tag add">&lt;신 설&gt;</td>'+
-                '<td class="c-new">'+esc(b.text).replace(/\n/g,'<br>')+'</td></tr>');
+                '<td class="c-new">'+dTokens(b.text).map(dShow).join('<br>')+'</td></tr>');
       return;
     }
 
@@ -2979,8 +3291,17 @@ function buildDiff(oldKey,newKey,showAll){
 
     nMod++;
     html.push('<tr class="r-head"><td>'+esc(a.label)+'</td><td>'+head+'</td></tr>');
-    dLineRows(a.text, b.text).forEach(function(r){
+    var lr = dLineRows(a.text, b.text), many = lr.length > 8 && !showAll, folded = 0;
+    lr.forEach(function(r, ri){
       var t=r[0];
+      if(many && t==='same' && !((lr[ri-1]||r)[0]!=='same' || (lr[ri+1]||r)[0]!=='same')){
+        folded++;
+        if((lr[ri+1]||[''])[0]!=='same' || ri===lr.length-1 || (lr[ri+2]||r)[0]!=='same'){
+          html.push('<tr><td colspan="2" class="c-fold">⋯ 바뀌지 않은 '+folded+'줄 생략</td></tr>'); folded=0;
+        }
+        return;
+      }
+      if(t==='mod' && r[2]===null){ html.push('<tr><td colspan="2" class="c-wide">'+r[1]+'</td></tr>'); return; }
       if(t==='same') html.push('<tr><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>');
       else if(t==='mod') html.push('<tr><td class="c-old">'+r[1]+'</td><td class="c-new">'+r[2]+'</td></tr>');
       else if(t==='del') html.push('<tr><td class="c-old strike">'+r[1]+'</td><td class="c-tag del">&lt;삭 제&gt;</td></tr>');
@@ -2999,7 +3320,7 @@ function kdate(d){ var p=String(d||'').split('-');
    본문이 거의 표로만 되어 있으면 표 안쪽까지 줄 단위로 짝지어야 하는데,
    지금 비교 방식은 표를 글자 그대로 늘어놓아 바뀐 데를 찾을 수 없다.
    고칠 때까지 잘못된 비교를 보여 주느니 막아 둔다. */
-var DIFF_OFF = ['예산집행지침'];
+var DIFF_OFF = [];
 
 function diffOff(reg){ return DIFF_OFF.indexOf(String(reg)) >= 0; }
 
@@ -3996,6 +4317,15 @@ def pick_reader(path, fn):
     return ''
 
 
+def load_origin(mdroot):
+    """변환본마다 무엇에서 뽑았는지. '한글' 또는 'PDF<추출기 판>'. 없으면 옛 추출기로 뽑은 PDF."""
+    p = os.path.join(os.path.dirname(mdroot), '변환출처.json')
+    try:
+        return json.load(open(p, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
 def convert_all(base, verbose=True):
     """원본 → 텍스트(.md). 내용이 그대로면 기존 변환본을 재사용한다."""
     mdroot = os.path.join(base, '_자동화', '변환본')
@@ -4007,7 +4337,13 @@ def convert_all(base, verbose=True):
         except Exception:
             cache = {}
     new_cache, done, reused, failed = {}, 0, 0, []
-    wrote = {}      # 이번 실행에서 쓴 .md 의 글자 수
+    origin = load_origin(mdroot)
+    good = []
+    for rel, src in origin.items():
+        f = os.path.join(mdroot, rel)
+        if src == '한글' and os.path.exists(f):
+            good.append(open(f, encoding='utf-8').read())
+    _pdf_learn(good)
     for cat, fn, path in scan_sources(base):
         key = '%s/%s' % (cat, fn)
         st = os.stat(path)
@@ -4027,14 +4363,18 @@ def convert_all(base, verbose=True):
                 failed.append((fn, '본문 텍스트를 추출하지 못함 (스캔 이미지)'))
                 new_cache[key] = sig
                 continue
-            # 한글·PDF 가 같은 이름으로 올라오면 .md 경로가 겹친다.
-            # 먼저 쓴 쪽이 더 알차면 덮어쓰지 않는다.
-            if wrote.get(outp, 0) > len(txt):
+            # 알리오가 한글을 거두고 같은 이름의 PDF 만 다시 올리는 일이 있다.
+            # 한글에서 뽑아 둔 변환본이 늘 더 정확하므로 PDF 로 덮어쓰지 않는다.
+            # (2026-12-14 에 이 확인이 없어서 표가 한꺼번에 망가졌다)
+            rel = '%s/%s.md' % (cat, os.path.splitext(fn)[0])
+            is_pdf = sniff(path) == 'pdf'
+            if is_pdf and origin.get(rel) == '한글' and os.path.exists(outp):
+                print('  [그대로 둠] %s — 한글 변환본이 있어 PDF 로 바꾸지 않음' % fn[:48])
                 new_cache[key] = sig
                 continue
             os.makedirs(os.path.dirname(outp), exist_ok=True)
             open(outp, 'w', encoding='utf-8').write(txt)
-            wrote[outp] = len(txt)
+            origin[rel] = 'PDF%d' % PDF_VER if is_pdf else '한글'
             new_cache[key] = sig
             done += 1
             if verbose:
@@ -4044,6 +4384,9 @@ def convert_all(base, verbose=True):
             if os.path.exists(outp):      # 실패해도 이전 변환본은 살려 둔다
                 new_cache[key] = cache.get(key, '')
     json.dump(new_cache, open(cachep, 'w', encoding='utf-8'), ensure_ascii=False)
+    if origin:
+        json.dump(origin, open(os.path.join(base, '_자동화', '변환출처.json'), 'w', encoding='utf-8'),
+                  ensure_ascii=False, indent=0, sort_keys=True)
     return mdroot, done, reused, failed
 
 
@@ -4086,7 +4429,7 @@ def mark_wide(units, regs):
         w = 0
         for tb in re.findall(r'<table>.*?</table>', t, re.S):
             for tr in re.findall(r'<tr>.*?</tr>', tb, re.S):
-                c = tr.count('<td>')
+                c = len(re.findall(r'<td', tr))
                 if c > w:
                     w = c
         k = u.get('rkey')
@@ -4190,6 +4533,49 @@ def run_html_only(base):
     return 0
 
 
+def _page_stats(path):
+    s = open(path, encoding='utf-8').read()
+    m = re.search(r'var DATA\s*=\s*', s)
+    d = json.JSONDecoder().raw_decode(s[m.end():])[0]
+    st = {}
+    for r in d['regs']:
+        st[r['rkey']] = {'reg': r['reg'], 'cur': r['cur'], 'len': 0, 'cell': 0}
+    for u in d['units']:
+        v = st.get(u['rkey'])
+        if v:
+            v['len'] += len(re.sub(r'<[^>]+>|\s', '', u['text']))
+            v['cell'] += len(re.findall(r'<td[^>]*>[^<\s]', u['text']))
+    return st
+
+
+def run_check(base):
+    """올리기 전 점검. 지금 사이트(index.html)보다 나빠졌으면 멈춘다.
+    규정이 사라지거나, 같은 판본의 글자·표 칸이 뭉텅이로 줄면 변환이 깨진 것이다."""
+    old, new = os.path.join(base, 'index.html'), os.path.join(base, '사규검색.html')
+    if not (os.path.exists(old) and os.path.exists(new)):
+        print('점검할 화면이 없습니다.')
+        return 0
+    a, b, bad = _page_stats(old), _page_stats(new), []
+    for k, v in a.items():
+        w = b.get(k)
+        if not w:
+            bad.append('%s — 판본이 사라짐' % k)
+        elif w['len'] < v['len'] * .85:
+            bad.append('%s — 글자가 %d → %d 로 줄어듦' % (k, v['len'], w['len']))
+        elif v['cell'] >= 20 and w['cell'] < v['cell'] * .3:
+            bad.append('%s — 표 칸이 %d → %d 로 줄어듦' % (k, v['cell'], w['cell']))
+    for k, w in b.items():
+        if w['len'] < 200 and a.get(k, {'len': 999})['len'] >= 200:
+            bad.append('%s — 본문이 거의 비어 있음' % k)
+    if bad:
+        print('[점검 실패] 화면을 올리지 않습니다.')
+        for x in bad:
+            print('  ' + x)
+        return 5
+    print('[점검 통과] 판본 %d건' % len(b))
+    return 0
+
+
 def run_convert_only(base):
     """알리오에 접속하지 않고, 이미 내려받아 둔 원본을 다시 변환한 뒤 화면을 만든다.
     변환기를 고친 뒤 기존 원본에 새 변환기를 입힐 때 쓴다."""
@@ -4250,6 +4636,17 @@ def run(base, check_only=False, force=False, insecure=False):
     # 알리오 게시물에 과거본이 더 있는데 아직 안 받은 규정
     backfill = [r for r in rules
                 if not (have.get(norm(r['규정명'])) or {}).get('파일번호')]
+
+    # 추출기를 고쳤으면, PDF 뿐인 규정은 원본을 다시 받아 새로 읽는다.
+    # 원본은 저장소에 없으므로 이렇게 하지 않으면 고친 것이 영영 반영되지 않는다.
+    origin = load_origin(os.path.join(base, '_자동화', '변환본'))
+    hangul = {(norm(re.sub(r'^\d{4}년도\s*', '', meta_from_name(os.path.basename(k))[0])),
+               meta_from_name(os.path.basename(k))[1]) for k, v in origin.items() if v == '한글'}
+    for r in rules:
+        ent = have.get(norm(r['규정명']))
+        if ent and r not in backfill and ent.get('PDF판') != PDF_VER \
+                and (norm(r['규정명']), ent.get('시행일') or '') not in hangul:
+            backfill.append(r)
 
     if not changed and not added and not backfill and not force:
         for r in rules:                       # 공시일 등 부가정보 최신화
@@ -4371,6 +4768,7 @@ def run(base, check_only=False, force=False, insecure=False):
             ent['alioIdx'], ent['alioBt'] = r['idx'], r.get('bt', '')
         if filenos.get(k):
             ent['파일번호'] = filenos[k]
+        ent['PDF판'] = PDF_VER
         rel = '%s/%s' % (cat, nm)
         if rel not in ent.get('파일', []):
             ent.setdefault('파일', []).append(rel)
@@ -4399,7 +4797,7 @@ def run(base, check_only=False, force=False, insecure=False):
 
 def main(argv):
     base = BASE_DIR
-    check_only = force = insecure = html_only = conv_only = False
+    check_only = force = insecure = html_only = conv_only = chk = False
     rest = []
     for a in argv[1:]:
         if a in ('--확인만', '--check'):
@@ -4408,6 +4806,8 @@ def main(argv):
             force = True
         elif a in ('--화면만', '--html-only'):
             html_only = True
+        elif a in ('--점검', '--verify'):
+            chk = True
         elif a in ('--다시변환', '--reconvert'):
             conv_only = True
         elif a in ('--ssl무시', '--insecure'):
@@ -4420,6 +4820,8 @@ def main(argv):
     if rest:
         base = rest[0]
     try:
+        if chk:
+            return run_check(os.path.abspath(base))
         if conv_only:
             return run_convert_only(base)
         if html_only:
