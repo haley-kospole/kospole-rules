@@ -320,6 +320,7 @@ def _tg(el): return el.tag.rsplit('}', 1)[-1]
 class _Hx:
     def __init__(self):
         self.dele, self.notes = 0, []
+        self.gone = set()        # 변경 추적에서 '삭제'로 표시된 변경 번호
     def emit(self, parts, s):
         if s and not self.dele:
             parts.append(s)
@@ -329,6 +330,10 @@ class _Hx:
             if n == 'deleteBegin':
                 self.dele += 1
             elif n == 'deleteEnd':
+                self.dele = max(0, self.dele - 1)
+            elif n == 'insertBegin' and ch.get('TcId') in self.gone:
+                self.dele += 1           # 넣었다가 다시 지운 글. 화면에는 안 보인다
+            elif n == 'insertEnd' and ch.get('TcId') in self.gone:
                 self.dele = max(0, self.dele - 1)
             elif n == 'ctrl':
                 self.ctrl(ch)
@@ -381,6 +386,9 @@ def hwpx_to_text(path):
     with zipfile.ZipFile(path) as z:
         names = [n for n in z.namelist() if re.search(r'Contents/section\d+\.xml$', n)]
         names.sort(key=lambda n: int(re.search(r'section(\d+)', n).group(1)))
+        if 'Contents/header.xml' in z.namelist():
+            ex.gone = {e.get('id') for e in ET.fromstring(z.read('Contents/header.xml')).iter()
+                       if _tg(e) == 'trackChange' and e.get('type') == 'Delete'}
         for n in names:
             root = ET.fromstring(z.read(n))
             ex.dele = 0
@@ -1322,6 +1330,8 @@ input{font-family:inherit}
 body.dark .mapbtn.on{color:#0f1620}
 .brand .bt:hover h1{color:var(--blue)}
 .brand h1{margin:0;font-size:19.5px;font-weight:800;letter-spacing:-.035em;color:var(--navy)}
+.sitever{font-size:11.5px;font-weight:600;color:var(--ink-3);letter-spacing:0;white-space:nowrap}
+.brand .sitever{margin-left:8px}
 .brand p{margin:3px 0 0;font-size:11.5px;color:var(--ink-3);letter-spacing:.01em}
 
 /* ── 사이드 ── */
@@ -1476,6 +1486,7 @@ mark{background:var(--mark);color:inherit;padding:0 1px;border-radius:2px}
   .wrap{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
   .mhead{display:flex;align-items:center;gap:10px;flex-shrink:0;
     padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .brand .sitever{display:none}
   .mhead span{font-size:14.5px;font-weight:800;color:var(--navy);letter-spacing:-.03em}
   .menu-btn{display:inline-flex;align-items:center;justify-content:center;
     width:32px;height:30px;border:1px solid var(--line);background:var(--panel);
@@ -4191,16 +4202,14 @@ _MID  = r"""</style>
 <div class="flag"><i></i><i></i><i></i><i></i></div>
 <div class="mhead">
   <button class="menu-btn" data-side="1" aria-label="규정 목록 열기">&#9776;</button>
-  <span>전자규정집</span> <small data-ver="s" style="font-size:11px;font-weight:600;color:var(--ink-3)"></small>
+  <span>전자규정집</span><small class="sitever"></small>
 </div>
 <div class="wrap">
   <aside class="side" id="sidewrap">
     <div class="brand">
       <button class="bt" data-home="1" title="처음으로">
-        <h1>전자규정집</h1>
+        <h1>전자규정집<small class="sitever"></small></h1>
         <p>한국스포츠레저(주) 내부규정</p>
-        <p data-ver></p>
-        <p data-checked="checked.txt"></p>
       </button>
       <button class="mapbtn" data-map="1" id="mapbtn" title="사규 현황판 — 분류와 구분으로 한눈에 보기">현황판</button>
       <button class="sideclose" data-side="1" title="목록 닫기" aria-label="목록 닫기">&times;</button>
@@ -4244,17 +4253,12 @@ _TAIL = r""";
 _FOOT = r"""
 </script>
 <script>
-/* 버전 표시: 번호는 version.json 에서만 고친다. data-ver="s" 는 번호만, data-checked 는 자료 갱신일 파일 */
+/* 버전 표시: 번호와 날짜는 version.json 에서만 고친다. 'v2.0 26.12.25.' 꼴로 제목 옆에 보인다 */
 (function(){
-  function get(u){ return fetch(u,{cache:'no-store'}).then(function(r){ return r.ok ? r.text() : ''; }).catch(function(){ return ''; }); }
-  var els=document.querySelectorAll('[data-ver]'), day=document.querySelector('[data-checked]');
-  get('version.json').then(function(t){
-    var v; try{ v=JSON.parse(t); }catch(e){ return; }
-    els.forEach(function(e){ e.textContent = e.getAttribute('data-ver')==='s' ? v.version : v.version+' \u00b7 '+v.released; });
-  });
-  if(day) get(day.getAttribute("data-checked")).then(function(t){
-    var m=/^\d{4}-(\d\d)-(\d\d)/.exec(t); if(m) day.textContent='자료 갱신 '+(+m[1])+'.'+(+m[2])+'.';
-  });
+  fetch('version.json',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(v){
+    var t=v.version+' '+String(v.released).replace(/^20/,'').replace(/\.$/,'')+'.';
+    document.querySelectorAll('.sitever').forEach(function(e){ e.textContent=t; });
+  }).catch(function(){});
 })();
 </script>
 </body>
