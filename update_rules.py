@@ -1064,6 +1064,26 @@ def _head_text(s):
     return t.strip(' ,\u00b7')[:30]
 
 
+def _att_title(s, end, lines, i):
+    """'(첨부 9) <개정 …> 부서당경비 지출내역서' → (제목, 본문 첫 줄로 남길 표시, 제목으로 쓴 다음 줄 번호).
+    제목이 다음 줄에 있으면 거기서 가져온다."""
+    lab, rest = s[:end].strip(), s[end:].strip()
+    tag = ''
+    m = re.match(r'<(?:개정|신설)[^>]*>', rest)
+    if m:
+        tag, rest = m.group(), rest[m.end():].strip()
+    used = None
+    if not rest:
+        for j in range(i + 1, min(i + 4, len(lines))):
+            t = re.sub(r'\s+', ' ', lines[j].strip())
+            if not t:
+                continue
+            if len(t) <= 45 and not re.match(r'[<□◦○ㅇ•·※*\-\[(（]|\d+\s*[.)]|[가-힣]\.', t):
+                rest, used = t, j
+            break
+    return (lab + ' ' + rest).strip()[:60], tag, used
+
+
 def outline_units(raw):
     """문서가 제 목차(Ⅰ. / 1. / 가. / [별표])를 갖고 있으면 그것을 단위로 삼는다.
 
@@ -1080,7 +1100,7 @@ def outline_units(raw):
     if body is None:
         return None
 
-    marks, intbl, inatt = [], False, False
+    marks, intbl, inatt, atts = [], False, False, {}
     for i in range(body, len(lines)):
         ln = lines[i]
         if '<table' in ln:
@@ -1095,8 +1115,9 @@ def outline_units(raw):
             continue
         m = _H_ATT.match(s)
         if m:                                   # 별표·첨부부터는 서식이라 안쪽은 보지 않는다
-            lab = re.sub(r'\s+', ' ', s[:m.end()]).strip()
-            marks.append((i, (lab + ' ' + _head_text(s[m.end():])).strip()[:34]))
+            title, tag, used = _att_title(s, m.end(), lines, i)
+            marks.append((i, title))
+            atts[i] = (tag, used, s)
             inatt = True
             continue
         if RE_ADD.match(s):
@@ -1124,6 +1145,12 @@ def outline_units(raw):
         # 표제 줄은 제목으로 이미 쓰였다. 뒤에 덧붙은 설명이 있으면 그것만 남긴다.
         head_src = re.sub(r'\s+', ' ', rest)
         extra = head_src[len(title):].strip(' :\uff1a,\u00b7') if head_src.startswith(title) else ''
+        if ln_no in atts:
+            tag, used, src = atts[ln_no]
+            if used is not None:
+                body = lines[used + 1:end]
+            full = re.sub(r'<(?:개정|신설)[^>]*>\s*', '', src)
+            extra = (tag + ' ' + (full[len(title):] if len(full) > len(title) else '')).strip()
         if extra:
             body = [extra] + body
         # 하위 항목만 있고 제 본문이 없는 표제(예: '4. 세부집행지침')는 제목만 남긴다.
@@ -1688,7 +1715,9 @@ body.dark .c-tag.add,body.dark .c-tag.del{color:#f0a79e}
 @media (max-width:780px){
   .dlg{padding:0}
   .dlg-box{max-height:100vh;border-radius:0}
-  .dlg-top{padding:10px 12px;gap:7px}
+  .dlg-top{padding:10px 12px;gap:7px;position:relative}
+  .dlg-top b+span{max-width:calc(100% - 130px)}
+  .dlg-top .dlg-x{position:absolute;top:0;right:2px;width:44px;height:44px;padding:0;font-size:26px}
   .dlg-sp{flex:0 0 100%;height:0}
   .cmp{font-size:12px}
   .cmp td{padding:7px 9px}
@@ -2023,6 +2052,9 @@ body.dark .tka-h b{color:#9dc0ea}
 .artbody table br,.hit-txt table br{line-height:1.7}
 .c-fold{text-align:center;color:var(--ink-3)!important;font-size:12px;background:var(--line-2)!important;padding:6px!important}
 .cmp td.c-wide{padding:8px}
+.c-full .c-tag{display:block;margin:2px 4px 8px;padding:0;border:0;background:none}
+.c-full table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border-collapse:collapse;margin:4px 0}
+.c-full table td{min-width:58px;word-break:keep-all;border:1px solid var(--line);padding:4px 6px}
 .cmp .t-cmp th{position:static;padding:3px 6px;font-size:11px;white-space:nowrap;background:var(--line-2);color:var(--ink-3);text-align:center;border:1px solid var(--line)}
 .cmp .t-stack td{min-width:52px}
 .cmp .t-cmp tr.t-skip td{text-align:center;color:var(--ink-3);font-size:11.5px;background:var(--line-2)}
@@ -3157,6 +3189,8 @@ function dBare(s){ return dNorm(s).replace(/\s+/g, ''); }
 /* 조문 짝짓기 열쇠. 별표는 (1/3) 같은 쪽수 꼬리를 떼고 하나로 묶는다 */
 function dKey(u){
   if(u.kind==='조문' && u.no!=null) return 'A'+u.no+'-'+(u.sub||'');
+  var at=/^[(（]\s*첨부\s*(\d+)\s*[)）]/.exec(String(u.label||''));
+  if(at) return 'C'+at[1];                  /* 서식 이름이 바뀌어도 같은 번호면 같은 자리 */
   return 'B'+String(u.label||'').replace(/\s*\(\d+\/\d+\)\s*$/,'').replace(/\s+/g,'');
 }
 function dUnits(rkey){
@@ -3194,7 +3228,9 @@ function dLCS(a,b,eq){
 }
 
 /* 낱말 단위 비교 → 바뀐 낱말만 음영 */
-function dWords(s){ return dNorm(s).split(' ').filter(function(t){return t!=='';}); }
+/* 낱말 끝의 쉼표는 따로 뗀다. '영수증' → '영수증, …' 에서 영수증까지 칠하지 않게 */
+function dWords(s){ return dNorm(s).replace(/([^\s,]),(?=\s|$)/g,'$1 ,').split(' ').filter(function(t){return t!=='';}); }
+function dJoin(L){ return L.join(' ').replace(/ ((?:<[^>]*>)*),(?=\s|<|$)/g,'$1,'); }
 function dWordDiff(oldS,newS,brief){
   var A=dWords(oldS), B=dWords(newS);
   var ops=dLCS(A,B,function(x,y){ return x===y; });
@@ -3219,7 +3255,7 @@ function dWordDiff(oldS,newS,brief){
     if(dl.length) L.push('<span class="w-old">'+esc(dl.join(' '))+'</span>');
     if(ad.length) R.push('<span class="w-new">'+esc(ad.join(' '))+'</span>');
   }
-  return [L.join(' '), R.join(' ')];
+  return [dJoin(L), dJoin(R)];
 }
 
 /* 한 조문 안을 줄 단위로 맞추고, 바뀐 줄만 낱말 비교 */
@@ -3412,6 +3448,10 @@ function buildDiff(oldKey,newKey,showAll){
   });
 
   var html=[], nMod=0, nAdd=0, nDel=0;
+  /* 표가 든 신설·삭제는 반쪽 칸에 넣으면 글자가 세로로 선다. 양쪽을 합쳐 넓게 보여 준다 */
+  function wideRow(cls, tag, h){
+    return '<tr><td colspan="2" class="c-wide c-full"><span class="c-tag '+cls+'">&lt;'+tag+'&gt;</span>'+h+'</td></tr>';
+  }
   keys.forEach(function(k){
     var a=O.map[k], b=N.map[k];
     var head = esc((b||a).label);
@@ -3419,6 +3459,7 @@ function buildDiff(oldKey,newKey,showAll){
     if(a && !b){                                   /* 조문 삭제 */
       nDel++;
       html.push('<tr class="r-head"><td>'+head+'</td><td>'+head+'</td></tr>');
+      if(dHasTable(a.text)){ html.push(wideRow('del','삭 제',dTokens(a.text).map(dShow).join('<br>'))); return; }
       html.push('<tr><td class="c-old">'+dTokens(a.text).map(dShow).join('<br>')+
                 '</td><td class="c-tag del">&lt;삭 제&gt;</td></tr>');
       return;
@@ -3426,6 +3467,7 @@ function buildDiff(oldKey,newKey,showAll){
     if(!a && b){                                   /* 조문 신설 */
       nAdd++;
       html.push('<tr class="r-head"><td>&nbsp;</td><td>'+head+'</td></tr>');
+      if(dHasTable(b.text)){ html.push(wideRow('add','신 설',dTokens(b.text).map(dShow).join('<br>'))); return; }
       html.push('<tr><td class="c-tag add">&lt;신 설&gt;</td>'+
                 '<td class="c-new">'+dTokens(b.text).map(dShow).join('<br>')+'</td></tr>');
       return;
@@ -3442,11 +3484,15 @@ function buildDiff(oldKey,newKey,showAll){
     nMod++;
     html.push('<tr class="r-head"><td>'+esc(a.label)+'</td><td>'+head+'</td></tr>');
     var lr = dLineRows(a.text, b.text), many = lr.length > 8 && !showAll, folded = 0;
+    function near(i){                             /* 바뀐 줄 바로 앞뒤만 남긴다. 큰 표는 남기지 않는다 */
+      if(!((lr[i-1] && lr[i-1][0]!=='same') || (lr[i+1] && lr[i+1][0]!=='same'))) return false;
+      return !(/<table/.test(lr[i][1]) && lr[i][1].replace(/<[^>]*>/g,'').length > 80);
+    }
     lr.forEach(function(r, ri){
-      var t=r[0];
-      if(many && t==='same' && !((lr[ri-1]||r)[0]!=='same' || (lr[ri+1]||r)[0]!=='same')){
+      var t=r[0], hide=function(i){ return lr[i] && lr[i][0]==='same' && !near(i); };
+      if(many && hide(ri)){
         folded++;
-        if((lr[ri+1]||[''])[0]!=='same' || ri===lr.length-1 || (lr[ri+2]||r)[0]!=='same'){
+        if(!hide(ri+1)){
           html.push('<tr><td colspan="2" class="c-fold">⋯ 바뀌지 않은 '+folded+'줄 생략</td></tr>'); folded=0;
         }
         return;
@@ -3454,6 +3500,8 @@ function buildDiff(oldKey,newKey,showAll){
       if(t==='mod' && r[2]===null){ html.push('<tr><td colspan="2" class="c-wide">'+r[1]+'</td></tr>'); return; }
       if(t==='same') html.push('<tr><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>');
       else if(t==='mod') html.push('<tr><td class="c-old">'+r[1]+'</td><td class="c-new">'+r[2]+'</td></tr>');
+      else if(t==='del' && /<table/.test(r[1])) html.push(wideRow('del','삭 제',r[1]));
+      else if(t==='add' && /<table/.test(r[2])) html.push(wideRow('add','신 설',r[2]));
       else if(t==='del') html.push('<tr><td class="c-old strike">'+r[1]+'</td><td class="c-tag del">&lt;삭 제&gt;</td></tr>');
       else html.push('<tr><td class="c-tag add">&lt;신 설&gt;</td><td class="c-new">'+r[2]+'</td></tr>');
     });
@@ -3545,9 +3593,9 @@ function drawDiff(){
     : '두 판의 조문이 같습니다. 띄어쓰기나 줄바꿈만 다를 수 있습니다.';
   $('#dlg-body').innerHTML =
     '<table class="cmp"><colgroup><col><col></colgroup><thead><tr>'+
-      '<th><span class="vt">이전</span>'+esc(diffState.reg)+
+      '<th><span class="vt">이전</span> · '+esc(diffState.reg)+
         '<i>[시행 '+kdate(od.date)+'] '+esc(od.rev)+'</i></th>'+
-      '<th class="now"><span class="vt now">현행</span>'+esc(diffState.reg)+
+      '<th class="now"><span class="vt now">현행</span> · '+esc(diffState.reg)+
         '<i>[시행 '+kdate(nw.date)+'] '+esc(nw.rev)+'</i></th>'+
     '</tr></thead><tbody>'+(r.rows||
       '<tr><td class="c-skip" colspan="2">다른 곳이 없습니다.</td></tr>')+'</tbody></table>';
