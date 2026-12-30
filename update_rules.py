@@ -1623,9 +1623,16 @@ body.dark .askbtn svg{color:#6b4a12}
 .ask-scope input{margin:0;flex-shrink:0;position:relative;top:1px}
 .ask-scope i{margin-left:auto;font-style:normal;font-size:11px;color:var(--ink-3);text-align:right}
 .ask-scope input:checked+ :is(i){color:var(--navy)}
-.ask-step{margin:0 0 12px;padding:10px 12px 10px 32px;background:var(--accent-soft);border-radius:8px;
-  font-size:13px;line-height:1.7;color:var(--ink-2)}
-.ask-step b{color:var(--navy)}
+.pop{position:fixed;inset:0;z-index:260;background:rgba(14,22,38,.55);display:flex;align-items:center;justify-content:center;padding:24px}
+.pop-box{width:100%;max-width:360px;background:var(--panel);border-radius:14px;padding:22px 20px 16px;text-align:center;box-shadow:0 18px 50px rgba(10,18,32,.4)}
+.pop-box b{display:block;font-size:16.5px;font-weight:800;color:var(--navy);margin-bottom:8px}
+.pop-box p{margin:0 0 18px;font-size:14px;line-height:1.7;color:var(--ink-2);word-break:keep-all}
+.pop-box p em{font-style:normal;font-weight:800;color:var(--ink)}
+.pop-box p small{display:block;margin-top:6px;font-size:12.5px;color:var(--ink-3)}
+.pop-go{display:flex;gap:8px}
+.pop-go>*{flex:1;padding:11px 10px;border-radius:8px;font-family:inherit;font-size:14px;font-weight:700;text-align:center;text-decoration:none;cursor:pointer;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink-2)}
+.pop-go>a{flex:2;border-color:#29467c;background:#29467c;color:#fff}
 .ask-go{display:flex;gap:8px;flex-wrap:wrap}
 .aibtn{flex:1;min-width:132px;padding:10px 12px;border-radius:7px;border:1px solid var(--navy);
   background:var(--accent-soft);color:var(--navy);font-size:13px;font-weight:700;
@@ -3880,8 +3887,6 @@ function openAsk(){
           '<label><input type="radio" name="askscope" value="hit" checked> 걸린 조문만<i>[로그인 불필요] 가볍습니다. 어느 AI든 됩니다.</i></label>'+
           '<label><input type="radio" name="askscope" value="full"> 조문 본문 전체<i>[로그인 필요] 약 400KB · 파일 업로드 기반 AI 작동</i></label>'+
         '</div>'+
-        '<ol class="ask-step" id="askstep"><li>아래 버튼을 누르면 <b>질문과 조문이 복사</b>되고 AI 창이 열립니다.</li>'+
-          '<li>열린 창의 입력칸에 <b>붙여넣으세요.</b> PC는 Ctrl+V, 폰은 길게 눌러 붙여넣기</li></ol>'+
         '<div class="ask-go" id="askgo"></div>'+
         '<p class="ask-big" id="askbig"></p>'+
       '</div></div>';
@@ -3897,9 +3902,9 @@ function openAsk(){
       var b=e.target.closest('[data-ai]'); if(!b) return;
       if(b.dataset.off){ e.preventDefault(); return; }
       var link = (b.tagName === 'A');
+      e.preventDefault();
       var go = sendAsk(b.dataset.ai, b, link);
-      /* 링크는 브라우저가 알아서 연다. 막아야 할 때만 막는다 */
-      if(!link || go === false) e.preventDefault();
+      if(link && go) askPop(b.dataset.ai, b.href, go);   /* 바로 열지 않고 붙여넣기 안내를 먼저 */
     });
   }
   el.classList.add('on');
@@ -3970,13 +3975,12 @@ function refreshAsk(){
   $('#askgo').innerHTML = AIS.map(function(a){
     /* window.open 으로 열면 휴대폰이 앱으로 넘기지 않는다. 진짜 링크여야 한다 */
     return '<a class="aibtn" href="'+a[1]+'" target="_blank" rel="noopener"'+
-           ' data-ai="'+a[0]+'"'+(aq?'':' data-off="1"')+'>질문 복사하고 '+a[0]+' 열기</a>';
+           ' data-ai="'+a[0]+'"'+(aq?'':' data-off="1"')+'>'+a[0]+'에서 열기</a>';
   }).join('') +
     '<button class="aibtn plain" data-ai="파일"'+(aq?'':' disabled')+'>' +
       (big ? '파일로 내려받기 (권장)' : '파일로 내려받기') + '</button>' +
     '<button class="aibtn plain" data-ai="복사"'+(aq?'':' disabled')+'>프롬프트만 복사</button>';
   var warn = $('#askbig');
-  $('#askstep').style.display = big ? 'none' : '';     /* 클 때는 아래 파일 안내가 대신한다 */
   if(warn) warn.innerHTML = big
     ? '꾸러미가 큽니다. <b>파일을 AI 창에 끌어다 놓고, 이어서 Ctrl+V 로 질문을 붙여넣으세요.</b> ' +
       '질문을 같이 보내지 않으면 AI 가 “자료 접수했습니다”라고만 답하고 끝냅니다.'
@@ -4033,6 +4037,31 @@ function dlPrompt(text, clip){
   }catch(e){ return false; }
 }
 
+/* AI 창을 열기 전 안내. 여는 단추는 진짜 링크여야 휴대폰이 앱으로 넘긴다 */
+function askPop(name, href, how){
+  var phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 1100);
+  var paste = phone ? '입력칸을 길게 눌러 붙여넣기' : 'Ctrl + V';
+  var t = {
+    copy: ['질문을 복사했습니다', esc(name)+' 입력칸에 <em>붙여넣기</em>를 해야<br>질문이 들어갑니다.<small>'+paste+'</small>'],
+    file: ['파일을 내려받고 질문을 복사했습니다', esc(name)+'에 <em>파일을 올린 뒤 붙여넣기</em>를 해야<br>질문이 들어갑니다.<small>'+paste+'</small>'],
+    fail: ['복사하지 못했습니다', '취소한 뒤 <em>파일로 내려받기</em>를 눌러<br>그 파일을 '+esc(name)+'에 올려 주세요.']
+  }[how];
+  var el = document.createElement('div');
+  el.className = 'pop';
+  el.innerHTML = '<div class="pop-box" role="alertdialog" aria-label="'+t[0]+'"><b>'+t[0]+'</b><p>'+t[1]+'</p>'+
+    '<div class="pop-go"><button type="button">취소</button>'+
+    '<a href="'+esc(href)+'" target="_blank" rel="noopener">'+esc(name)+' 열기</a></div></div>';
+  function shut(){ window.removeEventListener('keydown', key, true); el.remove(); }
+  function key(e){ if(e.key === 'Escape'){ e.stopPropagation(); shut(); } }
+  el.addEventListener('click', function(e){
+    if(e.target === el || e.target.closest('button')) shut();
+    else if(e.target.closest('a')) setTimeout(shut, 50);
+  });
+  window.addEventListener('keydown', key, true);   /* 뒤의 질문창까지 닫히지 않게 먼저 받는다 */
+  document.body.appendChild(el);
+  el.querySelector('a').focus();
+}
+
 function sendAsk(which, btn, fromLink){
   var q  = askSearchQ();
   var aq = askAskQ();
@@ -4063,9 +4092,7 @@ function sendAsk(which, btn, fromLink){
     for(var i=0;i<AIS.length;i++) if(AIS[i][0]===which) url=AIS[i][1];
     window.open(url, '_blank', 'noopener');
   }
-  toast(big ? '파일을 내려받고 질문을 복사했습니다. 파일을 끌어다 놓고 Ctrl+V 하세요'
-            : (ok ? '질문을 복사했습니다. 열린 창에 붙여넣으세요' : '복사 실패 — 파일로 내려받기를 눌러 보세요'));
-  return true;
+  return big ? 'file' : (ok ? 'copy' : 'fail');
 }
 
 /* ───── 이벤트 ───── */
