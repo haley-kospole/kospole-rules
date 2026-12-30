@@ -310,6 +310,9 @@ body.dark .askbtn svg{color:#6b4a12}
 .ask-scope input{margin:0;flex-shrink:0;position:relative;top:1px}
 .ask-scope i{margin-left:auto;font-style:normal;font-size:11px;color:var(--ink-3);text-align:right}
 .ask-scope input:checked+ :is(i){color:var(--navy)}
+.ask-step{margin:0 0 12px;padding:10px 12px 10px 32px;background:var(--accent-soft);border-radius:8px;
+  font-size:13px;line-height:1.7;color:var(--ink-2)}
+.ask-step b{color:var(--navy)}
 .ask-go{display:flex;gap:8px;flex-wrap:wrap}
 .aibtn{flex:1;min-width:132px;padding:10px 12px;border-radius:7px;border:1px solid var(--navy);
   background:var(--accent-soft);color:var(--navy);font-size:13px;font-weight:700;
@@ -2609,13 +2612,13 @@ function openAsk(){
         '<div class="ask-pin" id="askpin"></div>'+
         '<textarea id="askq" rows="3" placeholder="예) 경조사 휴가 며칠 쓸 수 있나요?"></textarea>'+
         '<div class="ask-meta" id="askmeta"></div>'+
-        '<p class="ask-note">페이지가 <b>질문과 조문을 클립보드에 복사</b>하고 AI 창을 엽니다. '+
-          '거기에 붙여넣기(Ctrl+V)만 하시면 됩니다. 서버도 계정 연결도 쓰지 않습니다.<br>'+
-          '이 페이지의 사규는 모두 알리오에 공시된 문서입니다. 다만 <b>질문에 적은 개인 사정은 외부 서비스로 전달</b>되니 유의하세요.</p>'+
+        '<p class="ask-note">이 페이지의 사규는 모두 알리오에 공시된 문서입니다. 다만 <b>질문에 적은 개인 사정은 외부 서비스로 전달</b>되니 유의하세요.</p>'+
         '<div class="ask-scope">'+
           '<label><input type="radio" name="askscope" value="hit" checked> 걸린 조문만<i>[로그인 불필요] 가볍습니다. 어느 AI든 됩니다.</i></label>'+
           '<label><input type="radio" name="askscope" value="full"> 조문 본문 전체<i>[로그인 필요] 약 400KB · 파일 업로드 기반 AI 작동</i></label>'+
         '</div>'+
+        '<ol class="ask-step" id="askstep"><li>아래 버튼을 누르면 <b>질문과 조문이 복사</b>되고 AI 창이 열립니다.</li>'+
+          '<li>열린 창의 입력칸에 <b>붙여넣으세요.</b> PC는 Ctrl+V, 폰은 길게 눌러 붙여넣기</li></ol>'+
         '<div class="ask-go" id="askgo"></div>'+
         '<p class="ask-big" id="askbig"></p>'+
       '</div></div>';
@@ -2704,12 +2707,13 @@ function refreshAsk(){
   $('#askgo').innerHTML = AIS.map(function(a){
     /* window.open 으로 열면 휴대폰이 앱으로 넘기지 않는다. 진짜 링크여야 한다 */
     return '<a class="aibtn" href="'+a[1]+'" target="_blank" rel="noopener"'+
-           ' data-ai="'+a[0]+'"'+(aq?'':' data-off="1"')+'>'+a[0]+'에서 열기</a>';
+           ' data-ai="'+a[0]+'"'+(aq?'':' data-off="1"')+'>질문 복사하고 '+a[0]+' 열기</a>';
   }).join('') +
     '<button class="aibtn plain" data-ai="파일"'+(aq?'':' disabled')+'>' +
       (big ? '파일로 내려받기 (권장)' : '파일로 내려받기') + '</button>' +
     '<button class="aibtn plain" data-ai="복사"'+(aq?'':' disabled')+'>프롬프트만 복사</button>';
   var warn = $('#askbig');
+  $('#askstep').style.display = big ? 'none' : '';     /* 클 때는 아래 파일 안내가 대신한다 */
   if(warn) warn.innerHTML = big
     ? '꾸러미가 큽니다. <b>파일을 AI 창에 끌어다 놓고, 이어서 Ctrl+V 로 질문을 붙여넣으세요.</b> ' +
       '질문을 같이 보내지 않으면 AI 가 “자료 접수했습니다”라고만 답하고 끝냅니다.'
@@ -2797,7 +2801,7 @@ function sendAsk(which, btn, fromLink){
     window.open(url, '_blank', 'noopener');
   }
   toast(big ? '파일을 내려받고 질문을 복사했습니다. 파일을 끌어다 놓고 Ctrl+V 하세요'
-            : (ok ? '복사했습니다. 열린 창에 Ctrl+V 하세요' : '복사 실패 — 파일로 내려받기를 눌러 보세요'));
+            : (ok ? '질문을 복사했습니다. 열린 창에 붙여넣으세요' : '복사 실패 — 파일로 내려받기를 눌러 보세요'));
   return true;
 }
 
