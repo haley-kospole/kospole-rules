@@ -4462,6 +4462,16 @@ CATS = ['00. 정관', '01. 조직운영 관련 규정', '02. 인사·보수 관�
         '03. 예산·회계 관련 규정', '04. 정보보호 관련 규정', '05. 계약 관련 규정',
         '06. 문서·자산·안전 관련 규정', '07. 기타']
 
+# 새로 제정될 사규의 분류를 미리 정해 둔 것. 이름에 이 낱말이 들어 있으면 그 분류로 넣는다.
+# 처음 올라올 때 한 번만 쓰고, 그 뒤로는 manifest 의 '분류폴더' 가 정본이다.
+NEWCAT = [('임금피크', '02. 인사·보수 관련 규정'), ('인권경영', '01. 조직운영 관련 규정'),
+          ('윤리강령', '01. 조직운영 관련 규정'), ('기록물관리', '06. 문서·자산·안전 관련 규정'),
+          ('민원사무', '07. 기타')]
+
+
+def first_cat(name):
+    return next((c for w, c in NEWCAT if w in norm(name)), '07. 기타')
+
 
 def norm(s):
     s = unicodedata.normalize('NFC', s or '')
@@ -5033,7 +5043,7 @@ def run(base, check_only=False, force=False, insecure=False):
                 if norm(e2['규정명']) == norm(r['규정명']):
                     ent = e2
                     break
-            cat = (ent or {}).get('분류폴더') or '07. 기타'
+            cat = (ent or {}).get('분류폴더') or first_cat(r['규정명'])
             known = set((ent or {}).get('파일번호') or [])
 
             kept, grabbed = [], 0
@@ -5120,7 +5130,7 @@ def run(base, check_only=False, force=False, insecure=False):
     for t, why in conv_fail:
         print('  [변환실패] %s — %s' % (t, why))
     if added:
-        print('  신규 규정은 07. 기타 또는 기록된 분류에 넣었습니다. 분류 확인이 필요할 수 있습니다.')
+        print('  신규 규정은 미리 정한 분류(NEWCAT)에, 없으면 07. 기타에 넣었습니다. 분류 확인이 필요할 수 있습니다.')
     return 0
 
 
